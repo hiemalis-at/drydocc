@@ -98,7 +98,10 @@ last_restore_test_snapshot: null
 - **`automation_rendered_commit`** — Short commit SHA of the doc state the
   on-node timer/service/script were last rendered from. Lets activation
   detect "the manifest changed since the automation was rendered" without
-  re-diffing the rendered text.
+  re-diffing the rendered text. The automation is also stale when the
+  script's `# drydocc-contract:` marker differs from the render contract's
+  current version — that is how a changed contract reaches a node whose
+  manifest never changed.
 - **`last_backup`** — ISO 8601 UTC datetime of the most recent **journaled**
   backup run (a run the agent has recorded, whether it ran on-demand or was
   caught up from the on-node run log).

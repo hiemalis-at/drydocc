@@ -381,13 +381,17 @@ bounds storage there, not this step.
 
 ## Rendering the automation
 
-**Bring-up (once per node, before the first render):**
+**Bring-up (before every render or refresh):**
 `/var/lib/drydocc/backups/` (the lock file and run log's home, § "Run log")
-does not exist on a fresh node — nothing else creates it. Before rendering
-any use-case's first automation on this node:
+and the shared evidence store `/var/lib/drydocc/evidence/` (the failing run's
+tail) do not exist on a fresh node — nothing else creates them, and
+`/var/lib/drydocc` is root-owned, so the script's own first-use creation of the
+evidence directory would fail. Before rendering or refreshing any use-case's
+automation on this node:
 
 ```bash
-sudo install -d -o <owner> -g <group> -m 0750 /var/lib/drydocc/backups
+sudo install -d -o <owner> -g <group> -m 0750 \
+  /var/lib/drydocc/backups /var/lib/drydocc/evidence
 ```
 
 The same idiom `/apply-use-case` step 7 uses for volume directories. Shared
@@ -399,7 +403,12 @@ Rendered on-node only, exactly like quadlets — never committed:
 - **Script** — `~/.config/drydocc/backup-<slug>.sh`: a shell script
   assembling the exact commands from §§ "Quiescing", "Capturing", "Writing a
   … snapshot", "Sealing", and "Retention" for this use-case's manifest,
-  ending with an append to the run log (§ "Run log"). Includes a lock:
+  ending with an append to the run log (§ "Run log"). Its header carries the
+  render-contract marker `# drydocc-contract: 2` — bump the number whenever
+  this render contract changes; a script whose marker differs, or is absent,
+  is stale even when the manifest is unchanged. Each step's output is
+  captured to `/var/lib/drydocc/backups/<slug>.capture` as the run proceeds.
+  Includes a lock:
 
   ```bash
   exec 9>"/var/lib/drydocc/backups/<slug>.lock"
@@ -412,12 +421,21 @@ Rendered on-node only, exactly like quadlets — never committed:
   Notification is optional and never fails the backup. Source
   `~/.config/drydocc/notify.sh` if it exists and stub its functions if not,
   exactly as `node-maintenance/references/maintenance-recipes.md` § "Rendering
-  the automation" shows. After the run-log append: on success,
+  the automation" shows. After the run-log append: on success, reset
+  `/var/lib/drydocc/backups/<slug>.fail` to zero and
   `dd_hb_arm backup-<slug> <interval-seconds>` (computed at render time from the
   manifest's `schedule`, per `node-notify/references/notify-recipes.md` §
-  "Arming a missed-run alarm"); on a non-zero exit,
-  `dd_notify run-failed "backup of <slug> on <node> failed" "rc=<rc>"`. A
-  schedule too long to arm is watched by the maintenance sweep instead
+  "Arming a missed-run alarm"). On a non-zero exit, increment the counter,
+  write the last 40 lines of the capture to
+  `/var/lib/drydocc/evidence/<ts-compact>-backup-<slug>.log` (creating the
+  directory, mode 0750, on first use), and publish
+  `dd_notify run-failed "backup of <slug> on <node> failed" "rc=<rc> failures=<n> evidence=<path>"` —
+  plus an `admin-attention` escalation after 3 consecutive failures and every
+  7 thereafter, per `node-notify/references/notify-recipes.md` § "Repeat
+  damping and escalation". The evidence file is node-local only — it may
+  hold volume paths the message itself must never carry; the sweep's
+  `logs-bounded` item rotates the store. A schedule too long to arm is
+  watched by the maintenance sweep instead
   (`node-notify/references/notify-recipes.md` § "Jobs too long to arm").
 
 - **Service unit** — `~/.config/systemd/user/drydocc-backup-<slug>.service`:

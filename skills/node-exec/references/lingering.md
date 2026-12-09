@@ -7,6 +7,10 @@ node** in a named tmux session, then poll for completion and tail the log.
 
 On the `on_node` surface lingering is unnecessary — run the command inline.
 
+Every `ssh` below is the `node-exec` `NODE_RUN` wrapper and carries its
+connection-reuse options, so a minutes-long poll loop reuses one master
+connection instead of opening one per poll.
+
 ## tmux recipe (primary)
 
 `<host>`/`<port>`/`<key>`/`<user>` are the connection block from
@@ -17,7 +21,8 @@ On the `on_node` surface lingering is unnecessary — run the command inline.
 ### 1. Launch (idempotent — re-attaches if already running)
 
 ```bash
-ssh -i ~/.ssh/<key> -p <port> -o StrictHostKeyChecking=accept-new <user>@<host> '
+ssh -i ~/.ssh/<key> -p <port> -o StrictHostKeyChecking=accept-new \
+    -o ControlMaster=auto -o ControlPath=~/.ssh/cm-%C -o ControlPersist=120 <user>@<host> '
   S=dd-<slug>-<step>; L=/tmp/dd-<slug>-<step>.log
   if tmux has-session -t "$S" 2>/dev/null; then
     echo "ATTACH: $S already running"
@@ -42,7 +47,8 @@ exit.
 ### 2. Poll until done
 
 ```bash
-ssh -i ~/.ssh/<key> -p <port> -o StrictHostKeyChecking=accept-new <user>@<host> '
+ssh -i ~/.ssh/<key> -p <port> -o StrictHostKeyChecking=accept-new \
+    -o ControlMaster=auto -o ControlPath=~/.ssh/cm-%C -o ControlPersist=120 <user>@<host> '
   S=dd-<slug>-<step>; L=/tmp/dd-<slug>-<step>.log
   if tmux has-session -t "$S" 2>/dev/null; then
     echo "RUNNING"; tail -n 3 "$L" 2>/dev/null

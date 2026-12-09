@@ -108,6 +108,16 @@ never a password, never a key shared across targets or nodes:
 3. `ssh_key_name` and `ssh_key_fingerprint` are recorded on the target entry.
    The private key never enters git, the journal, or the backup manifest.
 
+Authorize the key **by credential** — the key itself, optionally restricted
+to a command or path — never by the consumer's source address. A node's
+address changes when it rejoins the network or is rebuilt; a location pin
+then breaks every transfer silently, with a generic error that points at the
+wrong cause. An existing location-scoped authorization on a target is a
+finding: removing the pin is part of adopting this convention, and
+`/audit-use-case` names it when a transfer fails
+(`audit-use-case/references/audit-recipes.md` § "A failing cross-node
+transfer").
+
 A rebuilt node has no `~/.ssh/doccap-backup-at-<target-name>` — regenerating
 it and re-authorizing on the NAS is part of `/restore-use-case`'s first step
 on a rebuilt box (the old key is orphaned on the NAS; removing it there is a

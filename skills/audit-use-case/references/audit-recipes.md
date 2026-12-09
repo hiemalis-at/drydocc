@@ -179,6 +179,31 @@ names: author a `spec:` block from its `## Migration` section, then apply. That
 state is permanent by design until someone does; report it honestly rather than
 emitting an invocation that will be refused.
 
+### A failing cross-node transfer
+
+When a job or backup run fails with a generic transfer or authentication
+error, the cause may sit in the **other** node's authorization, not in this
+node's declaration — and an audit of this node alone will never see it. The
+finding names the authorization inputs to verify on the authority side, in
+order:
+
+1. the declared key or token is still authorized there (a rebuilt consumer
+   regenerates its key; the old one is orphaned);
+2. the authorization is **not scoped by the consumer's source address** — a
+   node's address changes when it rejoins the network or is rebuilt, and a
+   location pin then fails silently with exactly this generic error.
+   Framework-managed keys are authorized by credential, never by location
+   (`conventions/references/backup-targets.md` § "rsync credentials"); a pin
+   found on the authority side is a finding with that remedy;
+3. any command or path restriction still matches what the transfer actually
+   runs and writes.
+
+The audit reports and hands over — it never rewrites a remote authorization,
+and it does not probe the authority node itself. Where the transfer's own
+contract lives in a fork's use-case doc, that doc should name its
+authorization inputs so this checklist has something declared to compare
+against.
+
 ---
 
 ## Tier 2 — owned by `/node-maintenance`

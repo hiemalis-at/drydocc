@@ -37,6 +37,8 @@ a decision somebody can see, not a silence.
      catalog"). An unknown `id` is a refusal, naming the id and the file it
      came from — it is almost always a typo, and silently ignoring it would
      drop a maintenance outcome the admin believes is covered.
+   - a `mode` or `severity` value outside its enum is a refusal naming the
+     value and the file, for the same reason.
    - a catalog `id` absent from **both** files → `mode: report`.
 4. After merging, every `id` with `mode: auto` must also appear in the **node**
    file's `verified_auto` list. If one does not, refuse and name it: an item
@@ -111,6 +113,8 @@ posture:
   - id: tls-material-valid
     mode: off                 # this node terminates no TLS; nothing to check
     note: "edge proxy terminates TLS; this box is upstream-only"
+  - id: node-hardening-holds
+    severity: gating          # override: hardening drift on this box pages the admin
 
 # ─── written by /node-maintenance; do not hand-edit ───
 
@@ -159,6 +163,16 @@ security_baseline:            # null until the first security-audit run
     this node. Gated on `verified_auto`.
   - `off` — skip entirely. The item is still listed in the report as
     deliberately disabled, with its `note` if one is set.
+- **`posture[].severity`** — Optional; one of `gating`, `note`. Classifies
+  the item's **DRIFT** for unattended notification, independently of its
+  `mode`: `gating` means unattended operation of the node depends on this
+  outcome, and its drift publishes `admin-attention` (the admin's topic);
+  `note` drift publishes `maintenance-drift` (the agent's topic). Absent →
+  the item's catalog default, declared in
+  `node-maintenance/references/maintenance-recipes.md` § "The posture
+  catalog". Either layer may set it; the node layer overrides the fork-wide
+  one like any other field. Severity never changes what an item *does* —
+  only who hears about its drift.
 - **`posture[].note`** — Free text, human-read only. Strongly encouraged
   alongside `off`: a disabled maintenance outcome with no stated reason is
   indistinguishable from an oversight six months later.
@@ -171,8 +185,9 @@ them makes the node lie about itself.
 - **`automation_rendered_commit`** — Short SHA of the manifest state the
   on-node service and timer were last rendered from. When the merged manifest
   no longer matches this, the live automation is stale and the next run
-  re-renders it. Same mechanism as the backup manifest's field of the same
-  name.
+  re-renders it — as it is when the script's `# drydocc-contract:` marker
+  differs from the render contract's current version. Same mechanism as the
+  backup manifest's field of the same name.
 - **`last_maintenance`** — ISO-8601 UTC timestamp of the most recent
   *journaled* run (interactive, or an unattended run caught up from the run
   log). `null` until the first run completes.

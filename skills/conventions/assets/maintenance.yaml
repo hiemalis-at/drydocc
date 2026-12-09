@@ -5,6 +5,10 @@
 # `mode: report` is the safe default: assess and report, act only with an admin
 # present. Setting `auto` here expresses intent; each node still refuses until
 # that box has watched the item succeed once (the promotion gate).
+#
+# DRIFT severity (`severity: gating | note`) defaults per item from the posture
+# catalog; override it here or in the node layer. Gating drift pages the admin,
+# note drift goes to the agent topic.
 schema: 1
 
 schedule: "04:30"

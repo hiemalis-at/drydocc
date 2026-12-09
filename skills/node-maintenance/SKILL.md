@@ -60,7 +60,9 @@ the same day; that is the design, not a compromise.
 - **On-node side effects:** a rendered script at
   `~/.config/drydocc/maintenance.sh` and a systemd user service+timer at
   `~/.config/systemd/user/drydocc-maintenance.{service,timer}`; a run log at
-  `/var/lib/drydocc/maintenance.runlog`; a telemetry sampler — script
+  `/var/lib/drydocc/maintenance.runlog`; an evidence store at
+  `/var/lib/drydocc/evidence/` with the sweep's drift and failure state
+  beside the run log; a telemetry sampler — script
   `~/.config/drydocc/telemetry.sh`, units
   `~/.config/systemd/user/drydocc-telemetry.{service,timer}`, and samples under
   `/var/lib/drydocc/telemetry/`; plus whatever the accepted posture
@@ -190,9 +192,11 @@ the same day; that is the design, not a compromise.
 8. **Render or refresh the automation** per
    `references/maintenance-recipes.md` § "Rendering the automation". Re-render
    when the merged manifest no longer matches `automation_rendered_commit`.
-   Enable the timer only once at least one item is in `verified_auto` —
-   before that an unattended run could only assess, and an assessment nobody
-   reads is noise. `--setup` purges and re-renders first.
+   Enable the timer when `verified_auto` is non-empty **or** notification is
+   set up and at least one applicable gating item is not `off` — an
+   assess-only sweep that can page a human when the node loses a capability
+   it depends on is not noise. Without either, the timer stays rendered but
+   disabled. `--setup` purges and re-renders first.
 
    Render the telemetry sampler per § "Telemetry sampling" when either
    telemetry item is not `off` and at least one active use-case declares
@@ -208,8 +212,9 @@ the same day; that is the design, not a compromise.
 
 9. **Catch up the run log.** Read `/var/lib/drydocc/maintenance.runlog` for
    lines newer than `last_maintenance` and fold each into this run's journal
-   narrative. Unattended runs are journaled after the fact; nothing commits
-   from the node without an agent present. If the node has notification set
+   narrative — the findings, never the evidence tails, which stay on the
+   node. Unattended runs are journaled after the fact; nothing commits from
+   the node without an agent present. If the node has notification set
    up, also fold in `/var/lib/drydocc/notify.log` and poll the agent topic
    since `last_maintenance` per `node-notify/references/notify-recipes.md`
    § "Polling the agent topic" — saying plainly how far back the server's cache
@@ -230,8 +235,11 @@ the same day; that is the design, not a compromise.
     one entry for the run. `## What was done` carries a sub-heading per posture
     item (`### container-images-current: …`) with its verdict, what was acted
     on, and what was delegated — the same shape `scope: onboarding` uses for a
-    multi-part run. `## Commands` carries the composed commands verbatim, so an
-    admin can inspect or replay them without the agent. **Never** journal a secret value,
+    multi-part run. The `logs-bounded` subsection records the resolved
+    journal-retention durations from the retention audit
+    (`references/maintenance-recipes.md` § "Log hygiene"). `## Commands` carries
+    the composed commands verbatim, so an admin can inspect or replay them
+    without the agent. **Never** journal a secret value,
     a ban source address, certificate contents, a notification topic, or a log
     line — telemetry findings are statistics and counts. The same holds for
     the security audit: never a password hash, key material, a login's source
@@ -301,8 +309,10 @@ Delegated — these are not this command's to fix:
   sweep time. The sampler publishes nothing; the unattended sweep publishes
   state changes. A spike that comes and goes between samples is not seen, by
   design.
-- **Keep log content.** The sampler counts warning and error lines per unit
-  and discards them. Reading what the errors say is the admin's, on the node.
+- **Keep log content in git or in a push.** The sampler counts warning and
+  error lines per unit and discards them. The evidence store keeps bounded
+  raw probe tails on the node only, for the alert that names them; reading
+  what the errors say is the admin's, on the node.
 - **Remove what the security audit finds**, or run a rootkit scanner or a
   third-party hardening score. Findings are the admin's to act on; the items
   are outcomes this skill derives and verifies.

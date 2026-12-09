@@ -45,6 +45,7 @@ For any short, idempotent command (writes via `install`, `daemon-reload`,
   ```bash
   ssh -i ~/.ssh/<key_name> -p <ssh_fallback_port> \
       -o StrictHostKeyChecking=accept-new \
+      -o ControlMaster=auto -o ControlPath=~/.ssh/cm-%C -o ControlPersist=120 \
       <doccap_user>@<tailscale_hostname> '<cmd>'
   ```
 
@@ -52,6 +53,16 @@ For any short, idempotent command (writes via `install`, `daemon-reload`,
   local tailscale daemon is reachable**; fall back to the keyed `ssh` on
   `ssh_fallback_port` otherwise (e.g. under WSL2, where `tailscaled` runs on the
   Windows host). This mirrors `bootstrap-node` Phase 4's cut-over routine.
+
+  **Connection reuse.** The keyed wrapper's `ControlMaster=auto`,
+  `ControlPath=~/.ssh/cm-%C` and `ControlPersist=120` make the first connection
+  to a node a master that later commands reuse: `%C` hashes host/port/user, so
+  each node gets one socket, and the master closes after 120 s idle. Adopted
+  nodes may rate-limit new connections per source on the fallback port; a
+  burst of short probes — or a lingering step's polls — must not open one
+  connection each and get refused mid-run. A dead or stale master is replaced
+  transparently; this is transport reuse, not a command retry, and the failure
+  guardrails below are unchanged.
 
 ### Piping content to a node command
 
@@ -69,6 +80,7 @@ file"), and any other stdin payload are piped **through** the wrapper unchanged:
   ```bash
   printf '%s\n' "<text>" | ssh -i ~/.ssh/<key_name> -p <ssh_fallback_port> \
       -o StrictHostKeyChecking=accept-new \
+      -o ControlMaster=auto -o ControlPath=~/.ssh/cm-%C -o ControlPersist=120 \
       <doccap_user>@<tailscale_hostname> 'install -m 644 /dev/stdin <path>'
   ```
 

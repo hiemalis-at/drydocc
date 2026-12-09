@@ -566,6 +566,7 @@ spec:
   ```bash
   #!/usr/bin/env bash
   # Rendered by drydocc from spec.jobs.<name> of use-case <slug>. Do not edit; re-render.
+  # drydocc-contract: 2
   set -uo pipefail
   JOB=<job>; ST=/var/lib/drydocc/jobs/<slug>-<name>
   if [ -r "$HOME/.config/drydocc/notify.sh" ]; then
@@ -575,11 +576,11 @@ spec:
   fi
   exec 9>"$ST.lock"
   flock -n 9 || { echo "$JOB already running"; exit 0; }
-  rc=0; changed=no
+  rc=0; changed=no; n=0; CAP="$ST.capture"; : > "$CAP"
 
-  # run — or exec
-  systemctl --user start <slug>-<run>.service || rc=$?
-  podman exec [--user <user>] <slug>-<container> <command> || rc=$?
+  # run — or exec (output captured for the evidence tail)
+  systemctl --user start <slug>-<run>.service >>"$CAP" 2>&1 || rc=$?
+  podman exec [--user <user>] <slug>-<container> <command> >>"$CAP" 2>&1 || rc=$?
 
   # watch — the digest is taken inside doccap's user namespace, so files a
   # container user owns are readable
@@ -593,13 +594,23 @@ spec:
 
   # then — after success; with watch, only on a change
   if [ "$rc" -eq 0 ] && [ "$changed" = yes ]; then     # without watch: if [ "$rc" -eq 0 ]; then
-    systemctl --user restart <slug>-<container>.service || rc=$?
-    podman exec [--user <user>] <slug>-<container> <command> || rc=$?
+    systemctl --user restart <slug>-<container>.service >>"$CAP" 2>&1 || rc=$?
+    podman exec [--user <user>] <slug>-<container> <command> >>"$CAP" 2>&1 || rc=$?
   fi
 
   printf '%s rc=%s changed=%s\n' "$(date -u +%FT%TZ)" "$rc" "$changed" >> "$ST.log"
-  if [ "$rc" -eq 0 ]; then dd_hb_arm "$JOB" <interval-seconds>
-  else dd_notify run-failed "$JOB on <node> failed" "rc=$rc"; fi
+  if [ "$rc" -eq 0 ]; then
+    printf '0\n' > "$ST.fail"; dd_hb_arm "$JOB" <interval-seconds>
+  else
+    n=$(( $(cat "$ST.fail" 2>/dev/null || echo 0) + 1 )); printf '%s\n' "$n" > "$ST.fail"
+    mkdir -p /var/lib/drydocc/evidence
+    EV="/var/lib/drydocc/evidence/$(date -u +%Y%m%dT%H%M%SZ)-$JOB.log"
+    tail -n 40 "$CAP" > "$EV"
+    dd_notify run-failed "$JOB on <node> failed" "rc=$rc failures=$n evidence=$EV"
+    if [ "$n" -ge 3 ] && [ $(( (n - 3) % 7 )) -eq 0 ]; then
+      dd_notify admin-attention "$JOB on <node> keeps failing" "failures=$n evidence=$EV"
+    fi
+  fi
   exit "$rc"
   ```
 
@@ -608,14 +619,40 @@ spec:
   defines it. A job whose interval is too long to arm is watched by the
   maintenance sweep (§ "Jobs too long to arm" there), with `$ST.log` as its
   run log.
+
+  A failure alert is **self-contained**: the body carries the rc, the
+  consecutive-failure count and the path of the evidence file holding the
+  failing step's last 40 output lines — never a "see the journal" reference,
+  which on a small node may already be rotated away. The counter, the
+  escalation hop and the content rules are
+  `node-notify/references/notify-recipes.md` § "Repeat damping and
+  escalation" and § "Message content"; the evidence file is node-local only
+  (it may hold volume paths and addresses the message must never carry) and
+  is rotated by the sweep's `logs-bounded` item. The
+  `# drydocc-contract:` marker makes a script stale when this template
+  changes even if the declaration never did — the next apply or modify
+  re-renders it, and the audit's job-file comparison sees the difference
+  until then.
+
+  A job that transfers data between nodes authenticates with **declared
+  credentials** — a key, a token — never by the peer's network location. A
+  source-address pin is an undeclared authorization input: it breaks
+  silently when the peer rejoins the network with a new address, and the
+  failure then reads as a generic transfer error. See
+  `conventions/references/backup-targets.md` § "rsync credentials" for the
+  same rule on backup targets.
 - **Service** `~/.config/systemd/user/drydocc-<job>.service`: `Type=oneshot`,
   `ExecStart=` the script, `TimeoutStartSec=` the job's `timeout`.
 - **Timer** `~/.config/systemd/user/drydocc-<job>.timer`: `OnCalendar=` from
   `schedule` (`HH:MM` → `*-*-* HH:MM:00`), `Persistent=true`.
 
-**Bring-up and teardown.** `/var/lib/drydocc/jobs/` is created once per node,
-like the backup state directory (`sudo install -d -o doccap -g doccap -m 0750
-/var/lib/drydocc/jobs`). These are plain units, so they are enabled normally:
+**Bring-up and teardown.** `/var/lib/drydocc/jobs/` and the shared evidence
+store `/var/lib/drydocc/evidence/` are brought up before every render or
+refresh (`sudo install -d -o doccap -g doccap -m 0750 /var/lib/drydocc/jobs
+/var/lib/drydocc/evidence`). `/var/lib/drydocc` is root-owned on a fresh node,
+so the job script's own `mkdir -p` of the evidence store would fail; the
+bring-up is idempotent, a no-op when present. These are plain units, so they
+are enabled normally:
 
 ```bash
 systemctl --user daemon-reload
@@ -627,7 +664,8 @@ systemctl --user daemon-reload
 ```
 
 On teardown, disarm the job's missed-run alarm (`dd_hb_disarm <job>`) and
-delete `$ST.watch`. The run log stays as history.
+delete `$ST.watch`, `$ST.fail` and `$ST.capture`. The run log stays as
+history.
 
 **Verification.** `systemctl --user list-timers drydocc-<job>.timer` shows a
 next elapse. Then `systemctl --user start drydocc-<job>.service` once by hand

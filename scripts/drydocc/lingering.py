@@ -44,7 +44,18 @@ class Connection:
     def ssh_base(self) -> list[str]:
         if not self.host:
             raise LingerError("connection block has no host")
-        cmd = ["ssh", "-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=yes"]
+        # Connection reuse: the first connection to a node becomes a master
+        # the rest reuse, so a burst of short commands (or a polled lingering
+        # step) does not trip per-source connection limits on the fallback
+        # SSH port. %C hashes host/port/user -> one socket per node.
+        cmd = [
+            "ssh",
+            "-o", "StrictHostKeyChecking=accept-new",
+            "-o", "BatchMode=yes",
+            "-o", "ControlMaster=auto",
+            "-o", "ControlPath=~/.ssh/cm-%C",
+            "-o", "ControlPersist=120",
+        ]
         if self.key:
             cmd += ["-i", self.key]
         if self.port:

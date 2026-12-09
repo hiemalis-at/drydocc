@@ -121,6 +121,7 @@ question. Ids defined so far:
 | `maintenance.reboot` | node-maintenance · 7 | `yes` \| `no` |
 | `maintenance.promote` | node-maintenance · 7 | `no`, or the ids to promote to `auto` |
 | `maintenance.enable-sampler` | node-maintenance · 8 | `yes` \| `no` |
+| `notify.phone-confirmed` | node-notify · 6 | `yes` \| `no` — in a lab run, `yes` accepts the server-side verification as the confirmation |
 | `node-context.replace-unfinished` | node-context · Resume pointer 1 | `yes` (drop the unfinished run) \| `no` |
 | `continue-last-command.still-running` | continue-last-command · 4.1 | `yes` \| `no` |
 | `continue-last-command.leftovers` | continue-last-command · 4.3 | `keep` \| `discard` |

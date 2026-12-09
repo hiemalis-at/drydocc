@@ -67,7 +67,7 @@ events:
     to: [agent]
     priority: 3
   - id: admin-attention
-    to: [admin]
+    to: [admin]                   # gating drift and repeated-failure escalations publish here too
     priority: 4
   - id: test
     to: [admin, agent]
@@ -133,12 +133,16 @@ last_test_outcome: null
 | `run-missed` | a timed job did not complete within its interval + grace | the server (a pending alarm delivered), or the maintenance script for jobs too long to arm | `[admin]` | 5 |
 | `run-failed` | a timed job exited non-zero | that job's script | `[admin, agent]` | 4 |
 | `telemetry-anomaly` | a telemetry finding is newly raised, escalated, or cleared | the maintenance script or an interactive sweep | `[admin, agent]` | 4 |
-| `maintenance-drift` | an unattended sweep's set of DRIFT items changed | the maintenance script | `[agent]` | 3 |
-| `admin-attention` | an interactive run is blocked waiting on the admin | the agent | `[admin]` | 4 |
+| `maintenance-drift` | an unattended sweep's set of note-severity DRIFT items changed | the maintenance script | `[agent]` | 3 |
+| `admin-attention` | an interactive run is blocked waiting on the admin, an unattended sweep finds gating drift, or a timer escalates repeated failures | the agent or a rendered timer script | `[admin]` | 4 |
 | `test` | `/node-notify --setup` or `--test` | the agent | `[admin, agent]` | 3 |
 
 The vocabulary is closed for the same reason the maintenance catalog is: an
 event nothing raises is a promise nothing keeps.
+
+Silencing `admin-attention` (`to: []`) also silences gating-drift alarms and
+repeated-failure escalations — everything that must reach a human rides that
+event. A `note` is strongly encouraged on such an override.
 
 ### Skill-written half
 
@@ -169,9 +173,11 @@ is an open one.
 ## Contract
 
 - **Message content is not secret-safe.** A message leaves the infrastructure.
-  It carries node, job, event id, verdict, counts, and posture ids only —
-  never a secret value, a log line, an IP address, a ban source, or
-  certificate contents.
+  It carries node, job, event id, verdict, counts (including repeat and
+  consecutive-failure counts), posture ids, and a framework-owned evidence
+  path under `/var/lib/drydocc/evidence/` only — never a secret value, a log
+  line, an IP address, a ban source, or certificate contents. The evidence
+  file itself stays on the node; the message names it, never quotes it.
 - **Notification never fails a job.** A publish that cannot be delivered is
   recorded in the node-local `notify.log` and the calling job continues.
 - **The server is a signal, not a record.** The public server keeps delivered

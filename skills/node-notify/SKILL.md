@@ -51,7 +51,8 @@ exactly as it would without this one.
   in that file; the journal entry.
 - **On-node side effects:** `/etc/drydocc/secrets/_notify.env` (0600,
   `doccap`); the rendered helper `~/.config/drydocc/notify.sh`;
-  `/var/lib/drydocc/notify.log`; pending alarm messages on the ntfy server.
+  `/var/lib/drydocc/notify/` and `/var/lib/drydocc/notify.log`; pending alarm
+  messages on the ntfy server.
 - **Journal scope:** `node`.
 
 ## Refusals
@@ -101,15 +102,16 @@ exactly as it would without this one.
    missing ntfy entries to `node.yaml:secrets.required_env` with
    `phase: runtime`, `optional: true`.
 
-5. **Render the helper** per § "The rendered helper" when it is absent or the
-   merged manifest no longer matches `helper_rendered_commit`. Verify it parses
-   (`bash -n`) before going on.
+5. **Bring up the helper's state and render it** per § "The rendered helper".
+   The bring-up runs on every `--setup` (idempotent); render the helper itself
+   when it is absent or the merged manifest no longer matches
+   `helper_rendered_commit`. Verify it parses (`bash -n`) before going on.
 
 6. **Send and verify a test** (`--setup`, `--test`) per § "Publishing an event"
    and § "Verifying delivery". Tell the admin how to subscribe their phone to
    the admin topic on the configured server, and ask them to confirm the push
-   arrived; a message the server holds but no phone shows is a subscription
-   problem, and saying so saves an hour. Record `last_test` and
+   arrived `[decision: notify.phone-confirmed]`; a message the server holds
+   but no phone shows is a subscription problem, and saying so saves an hour. Record `last_test` and
    `last_test_outcome` either way.
 
 7. **Arm the existing timers** (`--setup`). For every enabled `drydocc-*`
@@ -153,8 +155,9 @@ Audiences:  admin  verified 2026-09-13 21:04 (phone confirmed)
 ## What this command does NOT do
 
 - **Carry content.** Messages leave the infrastructure. They carry node, job,
-  event id, verdict, and counts — never secret values, log lines, IP
-  addresses, or certificate contents.
+  event id, verdict, counts, and a framework-owned evidence path — never
+  secret values, log lines, IP addresses, or certificate contents. The raw
+  evidence stays on the node, in the file the message names.
 - **Keep the record.** The public server holds messages for about half a day.
   Run logs and `notify.log` on the node stay authoritative, and the journal is
   written from them.

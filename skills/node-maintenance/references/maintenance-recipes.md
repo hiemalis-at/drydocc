@@ -51,27 +51,35 @@ Each item states an end state. What work that implies is derived per run from
 the inventory; on a node where the triggering inventory is absent, the item
 reports `n/a` and costs nothing.
 
-| id | Outcome — true when… | Applies when | Disposition |
-|---|---|---|---|
-| `container-images-current` | every declared container runs what its pinned tag resolves to today | ≥1 active use-case declares containers | **acts** |
-| `os-packages-current` | no outstanding security-relevant package updates remain | always | **acts** |
-| `logs-bounded` | no log store on the node grows without bound | always | **acts** |
-| `node-facts-fresh` | `system_facts` describes the box as it is now | always | **acts** |
-| `tls-material-valid` | no TLS material sits inside its renewal window | ≥1 active use-case declares a TLS-bearing port or a certificate volume | **acts** where a renewer exists |
-| `intrusion-prevention-reviewed` | the ban ledger has been read and anomalies surfaced | `hardening.fail2ban` is `enabled` | **reports** |
-| `tailnet-healthy` | the node is reachable on the tailnet under its declared name | `hardening.tailscale` is `joined` | **reports** → `/bootstrap-node` |
-| `data-recoverable` | every active use-case's data is backed up **and proven restorable** | ≥1 active use-case declares volumes | **reports** → `/backup-use-case`, `/restore-use-case --test` |
-| `credentials-within-rotation-window` | no declared secret is past its stated rotation window | ≥1 secrets manifest declares `rotates:` | **reports** → `secrets` |
-| `resources-within-baseline` | every container's CPU and memory behave the way its own baseline says they do | ≥1 active use-case declares containers | **reports**; acts only on an accepted re-base |
-| `logs-within-baseline` | no container's error output has risen above its own baseline | ≥1 active use-case declares containers | **reports**; acts only on an accepted re-base |
-| `node-hardening-holds` | live firewall, fail2ban, sshd and kernel state still match what `hardening.*` claims | any of those `hardening.*` fields is not `unknown` | **reports** → `/bootstrap-node` |
-| `access-reviewed` | no unexpected root-equivalent, passwordless or key-holding account, and no unreviewed sudo rule | always | **reports** |
-| `privileged-files-within-baseline` | the setuid/setgid and world-writable sets are the ones last accepted | always | **reports**; re-base on acceptance |
-| `persistence-reviewed` | every scheduled job is framework-owned or already seen | always | **reports**; re-base on acceptance |
-| `exposure-matches-declaration` | every non-loopback listener is declared | always | **reports** |
-| `auth-events-reviewed` | no unexpected login or privilege use since the last sweep | always | **reports** |
-| `file-integrity-verified` | every file change since the last re-base is explained, against a trusted database | `hardening.file_integrity` is `enabled` | **reports**; acts only on an accepted re-base |
-| `build-toolchain-absent` | no compiler or build system is installed | always | **reports** |
+| id | Outcome — true when… | Applies when | Disposition | DRIFT severity |
+|---|---|---|---|---|
+| `container-images-current` | every declared container runs what its pinned tag resolves to today | ≥1 active use-case declares containers | **acts** | note |
+| `os-packages-current` | no outstanding security-relevant package updates remain | always | **acts** | note |
+| `logs-bounded` | no log store on the node grows without bound | always | **acts** | note |
+| `node-facts-fresh` | `system_facts` describes the box as it is now | always | **acts** | note |
+| `tls-material-valid` | no TLS material sits inside its renewal window | ≥1 active use-case declares a TLS-bearing port or a certificate volume | **acts** where a renewer exists | **gating** |
+| `intrusion-prevention-reviewed` | the ban ledger has been read and anomalies surfaced | `hardening.fail2ban` is `enabled` | **reports** | note |
+| `tailnet-healthy` | the node is reachable on the tailnet under its declared name | `hardening.tailscale` is `joined` | **reports** → `/bootstrap-node` | **gating** |
+| `data-recoverable` | every active use-case's data is backed up **and proven restorable** | ≥1 active use-case declares volumes | **reports** → `/backup-use-case`, `/restore-use-case --test` | **gating** |
+| `credentials-within-rotation-window` | no declared secret is past its stated rotation window | ≥1 secrets manifest declares `rotates:` | **reports** → `secrets` | note |
+| `resources-within-baseline` | every container's CPU and memory behave the way its own baseline says they do | ≥1 active use-case declares containers | **reports**; acts only on an accepted re-base | note |
+| `logs-within-baseline` | no container's error output has risen above its own baseline | ≥1 active use-case declares containers | **reports**; acts only on an accepted re-base | note |
+| `node-hardening-holds` | live firewall, fail2ban, sshd and kernel state still match what `hardening.*` claims | any of those `hardening.*` fields is not `unknown` | **reports** → `/bootstrap-node` | note |
+| `access-reviewed` | no unexpected root-equivalent, passwordless or key-holding account, and no unreviewed sudo rule | always | **reports** | note |
+| `privileged-files-within-baseline` | the setuid/setgid and world-writable sets are the ones last accepted | always | **reports**; re-base on acceptance | note |
+| `persistence-reviewed` | every scheduled job is framework-owned or already seen | always | **reports**; re-base on acceptance | note |
+| `exposure-matches-declaration` | every non-loopback listener is declared | always | **reports** | note |
+| `auth-events-reviewed` | no unexpected login or privilege use since the last sweep | always | **reports** | note |
+| `file-integrity-verified` | every file change since the last re-base is explained, against a trusted database | `hardening.file_integrity` is `enabled` | **reports**; acts only on an accepted re-base | note |
+| `build-toolchain-absent` | no compiler or build system is installed | always | **reports** | note |
+
+**DRIFT severity** classifies an item's drift for unattended notification,
+not its work: `gating` means unattended operation of the node depends on the
+outcome — the node cannot pull, serve, or recover its data without it — so
+its drift must reach a human; `note` is everything else. The column holds
+the **defaults**; either manifest layer may override an item's severity
+(`conventions/references/maintenance-manifest.md` § "Schema"). Severity is a
+capability question about the node, never a distro one.
 
 **Acts** means this skill owns the remedy and will perform it on acceptance.
 **Reports** means another command owns it; the finding ends in a ready-to-paste
@@ -175,6 +183,8 @@ Keys the probe emits:
 | `unit:<name>` | `active` / `failed` / `inactive` | restart targeting |
 | `jlog_user_bytes` | disk used by the user journal | `logs-bounded` |
 | `jlog_system_bytes` | disk used by the system journal | `logs-bounded` |
+| `jlog_user_oldest` | epoch seconds of the oldest entry the user journal still holds, or `empty` | `logs-bounded` retention audit |
+| `jlog_system_oldest` | epoch seconds of the oldest entry the system journal still holds, or `empty` | `logs-bounded` retention audit |
 | `runlog:<slug>` | byte size of that use-case's backup run log | `logs-bounded` |
 | `wlayer:<container>` | writable-layer size | `logs-bounded` |
 | `bans` | ban count, or `no-probe` | `intrusion-prevention-reviewed` |
@@ -500,9 +510,37 @@ Three stores grow, and they grow for different reasons:
    30 days. Lines older than `last_maintenance` have been folded into a journal
    entry already.
 
+6. **The evidence store** — `/var/lib/drydocc/evidence/`, the bounded raw
+   output tails § "Rendering the automation" writes for drifting items and
+   the job and backup automations write for failing runs. Delete files older
+   than the **retention floor** — `max(14 days, sweep interval + 24h)`,
+   computed at render time. Evidence files anchor nothing, so deletion is
+   correct here, unlike the run logs: a file's whole content is the evidence
+   for one run, and the alert that named it has already been delivered.
+
+**Retention audit.** An evidence store nobody can read after a day is not an
+evidence store. Resolve the *effective* retention of each journal — the age
+of the oldest entry it still holds:
+
+```bash
+journalctl --user -o short-iso | head -n1
+journalctl -o short-iso | head -n1
+```
+
+Retention is now minus that timestamp; an empty journal retains nothing.
+Either journal below the retention floor (sweep interval + 24h) is DRIFT:
+name the resolved duration in the finding and recommend the durable limit
+this item already prefers over repeated vacuuming. A node whose uptime is
+shorter than the floor is exempt — its journal cannot yet cover what has not
+happened. The evidence store is framework-bounded and keeps alert evidence
+regardless; the audit is about the journal an admin reaches for next. The
+resolved durations are recorded in the run's journal entry — they are
+figures, not log content.
+
 **Verification.** Re-read the usage figure after acting and confirm it dropped
 below the threshold. For the run log, the samples files, and the notification
-log, confirm the file still exists and its newest line is unchanged.
+log, confirm the file still exists and its newest line is unchanged. For the
+evidence store, confirm no file older than the retention floor remains.
 
 This is the lowest-risk item in the catalog and the natural first candidate for
 promotion to unattended — with the writable-layer half staying report-only
@@ -630,6 +668,11 @@ not `joined`, so this item does not apply to it; the owed join is
 Every remedy here is bootstrap's — emit `/bootstrap-node <node>` and stop. A
 maintenance sweep that re-authenticates a tailnet is a sweep that can lock an
 admin out of the box it is running on.
+
+On DRIFT, the sweep's evidence tail (§ "Rendering the automation") is the raw
+status output this probe already reads — node-local only. The published
+summary stays sanitized: the node's own name and state, never a peer's name
+or address.
 
 Where the daemon is absent entirely, this is `n/a` rather than a failure; a
 node reached on its fallback port is a supported shape.
@@ -934,7 +977,9 @@ derivation is which `podman stats` template fields yield raw numbers on this
 node's podman, and that is verified on first render (below).
 
 The sampler is a **one-shot timer, not a daemon**. Rendered on-node only,
-never committed.
+never committed. Its state (`telemetry/`, `telemetry.lock`) is brought up per
+§ "Rendering the automation" before the first render — the sampler renders
+independently of the sweep but shares that bring-up.
 
 - **Script** — `~/.config/drydocc/telemetry.sh`. Takes a lock
   (`/var/lib/drydocc/telemetry.lock`, `flock -n`), reads the previous sample
@@ -1259,9 +1304,42 @@ promotion gate asks for.
 Rendered on-node only, never committed — the same treatment quadlets and the
 backup automation get.
 
+**Bring-up (before every render or refresh):** `/var/lib/drydocc` is
+`root:root 0755` on a fresh node — it comes into existence as the parent of the
+volume, backup and job directories `sudo install -d` creates, and nothing makes
+it writable by the admin account. The rendered scripts run as `doccap` and
+cannot create their own state under it, so the first run exits 1 with
+`Permission denied`. Bring the state up first, as root, owned by `doccap`:
+
+```bash
+sudo install -d -o doccap -g doccap -m 0750 \
+  /var/lib/drydocc/telemetry /var/lib/drydocc/evidence
+for f in telemetry.lock maintenance.lock maintenance.runlog \
+         maintenance.drift.state maintenance.fail; do
+  [ -e "/var/lib/drydocc/$f" ] || \
+    sudo install -o doccap -g doccap -m 0640 /dev/null "/var/lib/drydocc/$f"
+done
+```
+
+The same `sudo install -d` idiom `/apply-use-case` step 7 and the backup
+automation's bring-up use. Idempotent — a no-op for anything that already
+exists — and the state files are created **only when absent, never truncated**:
+the run log is history the journal catch-up reads. This runs before every
+render or refresh, not only the first, because it is also what repairs an
+already-rendered node whose state was never brought up. The sampler
+(§ "Telemetry sampling") shares `telemetry/` and `telemetry.lock` and cites this
+bring-up rather than restating it.
+
+Verify: `stat -c '%U:%G:%a'` on the created paths shows `doccap:doccap`, and the
+first manual `systemctl --user start drydocc-maintenance.service` exits 0 and
+appends its run-log line (§ "Run log").
+
 - **Script** — `~/.config/drydocc/maintenance.sh`: runs the assessment probe,
   appends its findings to the run log, and executes **only** the items the
-  merged manifest marks `auto`. It takes a lock so two sweeps cannot overlap:
+  merged manifest marks `auto`. Its header carries the render-contract
+  marker `# drydocc-contract: 2` — bump the number whenever this render
+  contract changes; a script whose marker differs, or is absent, is stale.
+  It takes a lock so two sweeps cannot overlap:
 
   ```bash
   exec 9>"/var/lib/drydocc/maintenance.lock"
@@ -1280,6 +1358,17 @@ backup automation get.
   changes. Because the thresholds are frozen, a re-based or newly established
   baseline makes the automation stale exactly as a manifest change does.
 
+  For every item whose verdict is DRIFT — or whose probe failed — the script
+  writes a bounded **evidence tail** to
+  `/var/lib/drydocc/evidence/<ts-compact>-<item-id>.log` (creating the
+  directory, mode 0750, on first use): the last 40 lines of the raw output of
+  the probe that decided the verdict, re-run read-only where the bundled
+  probe only emitted a key. For a repo-derived item (`data-recoverable`,
+  `credentials-within-rotation-window`) the evidence is the finding's
+  derivation — which use-case, which manifest state decided it. The store is
+  node-local only: never committed, never journaled verbatim, never
+  published. § "Log hygiene" rotates it and audits its retention.
+
   Notification is optional and never fails the script. Source the helper if
   it exists and stub it if not:
 
@@ -1291,11 +1380,35 @@ backup automation get.
   fi
   ```
 
-  At the end of a run: on success, `dd_hb_arm maintenance <interval-seconds>`; on
-  a non-zero exit, `dd_notify run-failed "maintenance on <node> failed" "rc=<rc>"`.
-  When the set of `DRIFT` items differs from the previous run's, publish
-  `maintenance-drift` with the item ids. For every job whose alarm cannot be
-  armed because its interval is too long, call `dd_check_overdue` — see
+  At the end of a run: on success, `dd_hb_arm maintenance <interval-seconds>`
+  and reset the failure counter; on a non-zero exit, increment
+  `/var/lib/drydocc/maintenance.fail` and publish `run-failed` carrying
+  `rc=<rc>`, `failures=<n>` and the run's evidence path, where one was
+  written — and, after 3
+  consecutive failures and every 7 thereafter, an `admin-attention`
+  escalation as well, per `node-notify/references/notify-recipes.md`
+  § "Repeat damping and escalation".
+
+  Drift publishes **at most one coalesced event per run**, from the drift
+  state the script keeps in `/var/lib/drydocc/maintenance.drift.state` —
+  rewritten every run, one line per currently-drifting item:
+  `<item-id>|<severity>|<consecutive-runs>|<first-seen-iso>`. Severity is the
+  merged posture's: the catalog default, overridden by either manifest layer.
+
+  - The DRIFT set **changed** — onset, membership change, or clearance →
+    publish one event carrying every drifting item's id, severity,
+    consecutive-run count and sanitized one-line summary (the run log's
+    summary field, same content rules). Any `gating` item in the set →
+    `admin-attention`; otherwise `maintenance-drift`. A set clearing to
+    empty publishes verdict `cleared` to the audience class the previous set
+    used, so the admin sees resolution.
+  - The set is **unchanged** and contains a gating item → a reminder
+    `admin-attention` every 7 consecutive runs, carrying the counts. An
+    unchanged note-only set publishes nothing — the run log catch-up
+    journals it.
+
+  For every job whose alarm cannot be armed because its interval is too
+  long, call `dd_check_overdue` — see
   `node-notify/references/notify-recipes.md` § "Jobs too long to arm". The
   maintenance job's own alarm is what makes that check trustworthy.
 
@@ -1336,13 +1449,18 @@ Then disarm the job's missed-run alarm (`dd_hb_disarm maintenance`, per
 a purged job that stays armed pages the admin about a timer that was removed on
 purpose.
 
-"Stale" for this automation means either the merged manifest has changed
-since `automation_rendered_commit`, or any active use-case's
-`telemetry.baseline` has changed since then.
+"Stale" for this automation means the merged manifest has changed since
+`automation_rendered_commit`, any active use-case's `telemetry.baseline` has
+changed since then, or the script's `# drydocc-contract:` marker differs from
+this file's current contract version. The marker is what delivers a changed
+render contract to a node whose manifest never changed.
 
-The timer is rendered but **not enabled** until at least one interactive run has
-completed on the node — until then there is nothing in `verified_auto`, so an
-unattended run could only assess, and an assessment nobody reads is noise.
+The timer is rendered during an interactive run and **enabled** when
+`verified_auto` is non-empty **or** notification is set up and at least one
+applicable gating item is not `off`. An assess-only sweep that can page a
+human when the node loses a capability it depends on is not noise; one that
+can only write a run log nobody reads still is — without notification and
+without promoted items, the timer stays rendered but disabled.
 
 ---
 
@@ -1366,6 +1484,11 @@ addresses, and no certificate contents. It is written to a node-local file that
 later becomes git data via the journal, and the rule that secrets are not git
 data holds all the way through.
 
+Raw probe output never enters this file: it lives in the evidence store
+(§ "Rendering the automation"), node-local and rotated, while this file
+becomes git data through the journal. An alert names its evidence file by
+path; the journal records the finding, never the tail.
+
 This file is itself rotated by `logs-bounded`, which is as it should be: the
 sweep that bounds every other log bounds its own.
 
@@ -1379,8 +1502,11 @@ sweep that bounds every other log bounds its own.
   looks at is the one that rots.
 - **Reboot a node unattended**, or configure a path that could. The reboot
   decision is an admin's, every time.
-- **Keep log content.** The sampler counts lines by priority and discards them.
-  A finding says *how many* errors, never *what* they said.
+- **Keep log content in git or in a push.** The sampler counts lines by
+  priority and discards them. The evidence store (§ "Rendering the
+  automation") keeps bounded raw probe tails **on the node only** — never
+  committed, never journaled verbatim, never published. A finding says *how
+  many* errors, never *what* they said.
 - **Alert in real time.** Samples are taken on an interval and judged at sweep
   time; a spike that comes and goes between samples is not seen, by design.
 - **Probe or write sibling nodes.** A run reads the fork-wide posture to know

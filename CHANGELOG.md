@@ -8,6 +8,75 @@ version is 0, a minor release may change conventions or the command surface.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-09
+
+### Commands
+
+- **Client-mode commands reuse one SSH connection.** The `node-exec` wrapper
+  and every `drydo.py` node operation now multiplex the keyed SSH connection
+  (`ControlMaster=auto`, a per-node control socket, `ControlPersist=120`): a
+  burst of short probes, or a polled long step, reuses one master connection
+  instead of opening one per command. An adopted node that rate-limits new
+  connections per source on the fallback SSH port no longer refuses the run
+  mid-burst and locks the agent out. The `tailscale ssh` preference is
+  unchanged.
+- **`/node-maintenance` — drift that matters now pages a human.** Every
+  posture item declares a DRIFT severity: `gating` (unattended operation
+  depends on it — `tailnet-healthy`, `tls-material-valid`, `data-recoverable`
+  by default) or `note`. The unattended sweep publishes one coalesced alert
+  per run when the DRIFT set changes — gating drift to the admin topic via
+  `admin-attention`, note drift to the agent topic as before — and reminds
+  every 7 unchanged runs while a gating item drifts, carrying the
+  consecutive-run count instead of paging identically forever. The sweep
+  timer is now enabled on an assess-only node too, when notification is set
+  up and a gating item applies; previously such a node had no watcher at all.
+  `logs-bounded` also audits evidence retention: it resolves how far back
+  each journal actually reaches, reports drift below one sweep interval plus
+  a day, and journals the resolved numbers.
+- **Failure alerts are self-contained.** The sweep, use-case jobs and backup
+  timers keep a bounded evidence tail (the failing probe's or step's last 40
+  output lines) in a node-local store, `/var/lib/drydocc/evidence/`, and the
+  alert carries the sanitized finding, the consecutive-failure count and the
+  evidence path inline — no more "see the journal" reference to a store that
+  may already be rotated away. After 3 consecutive failures, and every 7
+  thereafter, the failing job also escalates to `admin-attention`. The raw
+  tail never leaves the node: messages still carry no log line, IP address,
+  foreign hostname or certificate content.
+- **Rendered automations survive a root-owned state directory.**
+  `/var/lib/drydocc` is `root:root` on a fresh node, and the unprivileged
+  automations could not create their own state under it — the first run exited
+  1 with `Permission denied`. Every renderer now brings its state up first,
+  owned by the account that runs it: `/node-maintenance` (the sweep's and
+  telemetry sampler's `telemetry/`, lock, run-log, drift and failure-counter
+  files), `/node-notify` (`notify/` and `notify.log`), and the backup and
+  use-case job timers (the shared `evidence/` store). State files are created
+  only when absent, never truncated. Existing sweep, backup and job scripts
+  re-render on their next interactive run; `/node-notify --setup` brings its
+  state up even when the helper is current.
+
+### Guidance and conventions
+
+- **The maintenance manifest gains an optional `posture[].severity`**
+  (`gating` | `note`), merged like `mode`; absent means the catalog default.
+  Existing manifests stay valid and get the new behaviour without edits.
+- **`admin-attention` now also carries unattended alarms** — gating drift
+  and repeated-failure escalations — so silencing it (`to: []`) silences
+  those too; a note is strongly encouraged on such an override. No new event
+  id, and no `/node-notify` re-setup is needed.
+- **Authorize transfers by credential, never by source address.** A node's
+  address changes when it rejoins the network or is rebuilt; a location pin
+  on a transfer key then breaks silently with a generic error. The rsync
+  backup-target convention forbids it for framework-managed keys, jobs that
+  transfer between nodes follow the same rule, and `/audit-use-case` names
+  the authorization inputs to check on the authority side when a cross-node
+  transfer fails. Forks with their own transfer contracts should name their
+  authorization inputs in the use-case doc.
+- **Rendered automation carries a contract marker.** Sweep, job and backup
+  scripts are re-rendered by their owning command when the render contract
+  changes, even if no manifest changed — that is how this release's alert
+  behaviour reaches an existing fork on its next `/node-maintenance`,
+  `/apply-use-case`, `/modify-use-case` or `/backup-use-case` run.
+
 ## [0.6.1] - 2026-11-26
 
 ### Commands

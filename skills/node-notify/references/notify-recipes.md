@@ -13,6 +13,7 @@ through `node-exec`.
 - [Message content](#message-content)
 - [Keeping topics off the command line](#keeping-topics-off-the-command-line)
 - [Publishing an event](#publishing-an-event)
+- [Repeat damping and escalation](#repeat-damping-and-escalation)
 - [Verifying delivery](#verifying-delivery)
 - [Arming a missed-run alarm](#arming-a-missed-run-alarm)
 - [Verifying an armed alarm](#verifying-an-armed-alarm)
@@ -67,13 +68,19 @@ A message leaves the infrastructure, and on a public server the topic name is
 the only access control. Every title and body is composed from:
 
 - the node name, the job name, the event id;
-- a verdict (`OK`, `DRIFT`, `failed`), a rule or posture id, a severity;
-- counts, durations, and timestamps.
+- a verdict (`OK`, `DRIFT`, `failed`, `cleared`), a rule or posture id, a
+  severity;
+- counts, durations, and timestamps — including repeat and
+  consecutive-failure counts (§ "Repeat damping and escalation");
+- a framework-owned evidence path under `/var/lib/drydocc/evidence/` — the
+  one path a message may name, because that store is bounded, node-local and
+  rotated, and the file is the failing output itself.
 
 Never: a secret value, a topic name, a log line or excerpt, an IP address, a
 ban source, a hostname other than the node's own, certificate contents, or a
-path inside a volume. When in doubt, the id is enough — the details are on the
-node and in the next journal entry.
+path inside a volume. When in doubt, the id is enough — the raw output is in
+the evidence file the message names, and the finding is in the next journal
+entry.
 
 ---
 
@@ -116,6 +123,35 @@ topic.
 
 Title convention: `<event>: <job or item> on <node>`. Body: one or two lines,
 per § "Message content".
+
+---
+
+## Repeat damping and escalation
+
+A timer that fails nightly must not page identically forever, and a drift
+that persists must not go silent after its first alert. The count is the
+publisher's — the helper stays a channel, and nothing here changes it:
+
+- Each rendered timer script keeps a **consecutive-failure counter** in its
+  own state: a job in `$ST.fail` (`podman-quadlets/SKILL.md` § "Jobs"), a
+  backup in `/var/lib/drydocc/backups/<slug>.fail`, the sweep in
+  `/var/lib/drydocc/maintenance.fail`. Increment on failure, reset on
+  success.
+- Every `run-failed` body carries `failures=<n>` from the first failure,
+  beside the rc and the evidence path — the eighth identical night reads
+  `failures=8`, not like the first.
+- After **3** consecutive failures, and every **7** thereafter
+  (n = 3, 10, 17, …), the script also publishes `admin-attention` — the
+  escalation hop, naming the job and the same evidence path.
+- The sweep's drift damping is its own: publish on DRIFT-set change, remind
+  every 7 unchanged runs while a gating item drifts
+  (`node-maintenance/references/maintenance-recipes.md` § "Rendering the
+  automation").
+
+**Verification.** Start a failing job's service three times by hand: the
+notify log shows three `run-failed` publishes and one `admin-attention`
+escalation naming the job; a successful run resets the counter, and the next
+failure starts again at `failures=1`.
 
 ---
 
@@ -320,6 +356,27 @@ and stubs its functions if not. It **never** exits and **never** returns
 non-zero: a sourcing script's error handling must not be triggered by a
 notification.
 
+**Bring-up (every `--setup`, before rendering or refreshing the helper):** the
+helper runs as `doccap` inside every timer script and writes
+`/var/lib/drydocc/notify/` (armed and overdue state) and
+`/var/lib/drydocc/notify.log`. `/var/lib/drydocc` is `root:root 0755` on a fresh
+node, so the helper's own first-use creation of `$DD_STATE` and its log appends
+would fail with `Permission denied`. Bring the state up first, as root, owned
+by `doccap`:
+
+```bash
+sudo install -d -o doccap -g doccap -m 0750 /var/lib/drydocc/notify
+[ -e /var/lib/drydocc/notify.log ] || \
+  sudo install -o doccap -g doccap -m 0640 /dev/null /var/lib/drydocc/notify.log
+```
+
+The same `sudo install -d` idiom the backup and job automations' bring-up use.
+Idempotent — a no-op for anything that already exists — and the log is created
+**only when absent, never truncated**. The functions' first-use creation of
+`$DD_STATE` (below) stays as a harmless fallback. This runs on every `--setup`
+even when the helper itself is current, because it is also what repairs an
+already-rendered node whose state was never brought up.
+
 Rendered header (values substituted at render time):
 
 ```bash
@@ -434,6 +491,8 @@ verification** — only the pending-message poll is.
 - **Retry until delivered.** One attempt per event, logged. A notification
   path that retries can hold a job hostage.
 - **Deduplicate on the server.** Deciding when an event is new is the
-  publisher's: telemetry and drift publish on state change, alarms throttle.
+  publisher's: telemetry and drift publish on state change, failures carry
+  repeat counts and escalate (§ "Repeat damping and escalation"), alarms
+  throttle.
 - **Hold history.** The server is a signal. Run logs, `notify.log`, and the
   journal are the record.
