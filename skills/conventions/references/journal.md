@@ -42,6 +42,9 @@ commit_after: 8f3c9d2
   - `manual` (human edit to a doc, journaled for posterity).
 - **`scope`** — Enum defining what was changed:
   - `node` — Changes to the node profile itself (e.g., `/bootstrap-node` Phase 0 scaffolding).
+    `/upgrade-node` journals here too: a *staged* entry (`outcome: partial`)
+    committed before the reboot, and a *verified* entry after the node came
+    back on the new release, which names the staged one by filename.
   - `use-case/<slug>` — Changes to a specific use-case (e.g., `/create-use-case nextcloud`, `/modify-use-case nextcloud`).
   - `hardening` — Changes to node security state (e.g., firewall rule updates, fail2ban config tweaks, the `/bootstrap-node` audit-&-repair pass). Not used by `/audit-use-case`, which journals under `use-case/<slug>`.
   - `onboarding` — Reconciliation of a pre-existing box into the framework via `/onboard-node`. A single entry covers the whole run, with per-item sub-headings inside `## Commands` (`### Probe: …`, `### Apply: …`, `### Cluster: …`).

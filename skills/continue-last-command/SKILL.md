@@ -108,7 +108,7 @@ Who writes what:
       `[decision: continue-last-command.leftovers]`:
       - **keep** — leave them for the resumed command. Recommend this for a
         phase-resumable command (`/bootstrap-node`, `/onboard-node`,
-        `/rebuild-node`), whose probes build on what is already there;
+        `/rebuild-node`, `/upgrade-node`), whose probes build on what is already there;
       - **discard** — restore only those paths
         (`git restore --staged --worktree -- <paths>`, and remove new files
         only after naming each one). Recommend this for every other command:
@@ -134,7 +134,7 @@ Who writes what:
 
 6. **Re-invoke the recorded command** with the recorded `args`.
    - **Phase-resumable commands** (`/bootstrap-node`, `/onboard-node`,
-     `/rebuild-node`) skip completed phases through their own resume probes
+     `/rebuild-node`, `/upgrade-node`) skip completed phases through their own resume probes
      and journal idempotency. `/rebuild-node` re-triages and skips every
      use-case already recovered.
    - **Every other command** runs again from the top and relies on its own

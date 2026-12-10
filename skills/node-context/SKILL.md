@@ -50,7 +50,7 @@ https://github.com/hiemalis-at/drydocc#quickstart"*.
    - `/create-use-case`, `/modify-use-case`, `/remove-use-case`,
      `/list-use-cases`, `/audit-use-case`, `/node-maintenance`,
      `/backup-use-case`, `/restore-use-case`, `/node-notify`,
-     `/rebuild-node` — set `<self>`
+     `/rebuild-node`, `/upgrade-node` — set `<self>`
      from the node argument these accept on the client (see "Execution
      surface"). If no node argument was supplied, **refuse**: print
      *"Running on the commissioning client — supply the target node as the first

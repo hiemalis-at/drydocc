@@ -111,6 +111,8 @@ question. Ids defined so far:
 | `restore.confirm-live` | restore-use-case · 5 | `yes` \| `no` |
 | `rebuild.replacement` | rebuild-node · 8 | `running` \| `vm` \| `comes-back` |
 | `rebuild.confirm-plan` | rebuild-node · 13 | `all`, a list of use-case slugs, or `abort` |
+| `upgrade-node.target` | upgrade-node · 9 | `yes` (the proposed release) \| `no` \| another offered release |
+| `upgrade-node.reboot` | upgrade-node · 12 | `yes` \| `no` |
 | `onboard.initial-connection` | onboard-node · 3 | `from-overlay` — `nodes.<node>.initial` as root, `DOCCAP_ROOT_PW` from the environment; for the pubkey, generate `doccap-at-<node>` and offer its public half |
 | `onboard.pin-image` | onboard-node · 10 | the pinned image per repository, e.g. `docker.io/library/nginx:1.27.3-alpine` |
 | `onboard.accept-doc` | onboard-node · 11 | `accept` \| `skip` — applies to every proposed document |

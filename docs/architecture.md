@@ -371,7 +371,7 @@ Composition, from the bottom up:
   `spec:` to unit files.
 - **Workflow skills** (`bootstrap-node`, `onboard-node`, `provision-vm`, the
   use-case lifecycle, `audit-use-case`, `backup-use-case`/`restore-use-case`,
-  `node-maintenance`, `node-notify`) call all of the above and are the only things an admin
+  `node-maintenance`, `node-notify`, `upgrade-node`) call all of the above and are the only things an admin
   invokes by name.
 - **Orchestrators** (`rebuild-node`) sequence workflow skills and own no
   mechanism of their own — every change they cause is a delegated command's,

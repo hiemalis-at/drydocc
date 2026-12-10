@@ -8,6 +8,32 @@ version is 0, a minor release may change conventions or the command surface.
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-10
+
+### Commands
+
+- **`/upgrade-node` — move a node to a newer OS release, in place.** It first
+  refuses unless the node is ready: within-release updates applied with no
+  reboot pending, every active use-case's data backed up and proven
+  restorable, and room on disk. Then it:
+  - resolves the target from the releases the box's own sources offer;
+  - downloads and stages the transaction without prompts, resumably;
+  - journals the staged state before anything goes down;
+  - reboots only on a separate, explicit confirmation, never unattended.
+
+  Once the node is back, it verifies that the node runs the target with
+  nothing pending. It then re-probes `system_facts`, rewrites
+  `node.yaml:distro_version`, checks every use-case's units came back, and
+  re-initialises the file-integrity database. Run it from the laptop, so it
+  can wait for the reboot; on the node, run it again after reconnecting and
+  it resumes. `--report-only` shows the readiness checks and the plan without
+  changing anything. No package manager's release-upgrade path has been
+  verified yet, so every step derives and verifies its idiom on the box first.
+- **`/node-maintenance` re-baselines after an upgrade.** A `/upgrade-node`
+  run that re-initialised the integrity database now counts like a rebuilt
+  box: the next sweep records a fresh security baseline instead of reporting
+  every file the release changed.
+
 ## [0.7.1] - 2026-12-10
 
 ### Guidance and conventions

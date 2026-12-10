@@ -157,7 +157,9 @@ a field's name and enum do not convey.
     keys for tools that are merely present or missing.
   - **`detected`** — ISO date these facts were last (re)detected.
     `/bootstrap-node` audit-&-repair re-probes when `detected` predates a
-    `distro_version` change and warns on drift. The periodic staleness sweep
+    `distro_version` change and warns on drift. `/upgrade-node` re-probes
+    after every release upgrade it performs, and writes `distro_version`
+    with it. The periodic staleness sweep
     belongs to `/node-maintenance`'s `node-facts-fresh` posture item, which
     re-probes when `detected` ages past the run's staleness window and writes
     back only the keys that actually changed.
@@ -342,6 +344,11 @@ SKILL.md — not here.
    to audit-&-repair above, and recording a corrected value without restoring
    the protection would make this file claim a posture nobody re-established.
    A discrepancy there is reported, with `/bootstrap-node <node>` emitted.
+5. **`/upgrade-node`** — after a verified in-place release upgrade, writes
+   `distro_version` and the re-probed `system_facts` keys that changed (with
+   `detected`), and nothing else. The facts come from the same live probes
+   `/bootstrap-node` uses, run on the upgraded box, never carried over from
+   the old release.
 
 ## Example
 

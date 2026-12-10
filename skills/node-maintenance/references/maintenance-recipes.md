@@ -569,6 +569,10 @@ established. Facts drift: a box gains a firewall, loses a tool, changes its
 service configuration, or is upgraded across a major release that renames its
 own idioms.
 
+A release upgrade performed by `/upgrade-node` re-probes the facts itself,
+so this item finds them fresh afterwards. An upgrade done outside the
+framework is exactly what it catches.
+
 Report the age of `detected`. Where it exceeds the staleness window the run
 uses, or where `system_facts` is absent entirely, re-run the same probes
 `/bootstrap-node` uses to establish facts, compare each against what is
@@ -712,8 +716,10 @@ re-base. Rules that hold for all eight:
   box when either of these holds:
   - `node.yaml:identity.machine_id_hash` differs from what the baseline was
     recorded against, or
-  - a `/bootstrap-node` or `/onboard-node` journal entry newer than
-    `security_baseline.recorded` initialised a new integrity database.
+  - a `/bootstrap-node`, `/onboard-node` or `/upgrade-node` journal entry
+    newer than `security_baseline.recorded` initialised a new integrity
+    database. An in-place release upgrade keeps the machine id, yet every
+    system file in scope changed with it.
 
   Say so in the report, and record a fresh baseline the way a first run does,
   listing all of it. Comparing a new box with the old one's state only
@@ -937,9 +943,12 @@ nothing new.
    database was rewritten outside the framework. Stop here, because a check
    against an untrusted database proves nothing. On the first sweep
    `security_baseline` is still `null`, so the journal entry from
-   `/bootstrap-node` or `/onboard-node` that initialised the database is the
-   only record. Take the hash from that entry, and record it in the manifest
-   once it matches.
+   `/bootstrap-node`, `/onboard-node` or `/upgrade-node` that initialised the
+   database is the only record. Take the hash from that entry, and record it
+   in the manifest once it matches. The same applies whenever such an entry
+   is newer than `security_baseline.recorded` (after a release upgrade, for
+   example): that entry's hash is the one to trust, not the baseline's, and
+   a match with it is not a rewrite.
 2. **Check.** Run the tool's check through `NODE_RUN_LINGER` as
    `dd-maintenance-integrity`, since it can run for minutes.
 3. **Explain each changed path.** A change is explained when

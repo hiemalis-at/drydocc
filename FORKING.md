@@ -240,6 +240,14 @@ Once a node has a few days of history, the same sweep also judges every
 container against its own learned baseline — memory growth, sustained CPU, a
 rise in logged errors, restarts — without running any monitoring daemon.
 
+When a node's OS has a newer release, run
+`/upgrade-node <node> --report-only` first. It checks that the node is ready
+(updates applied, every use-case's data backed up and proven restorable, room
+on disk) and shows which release it would move to, changing nothing. Without
+`--report-only` it stages the release, asks you separately before it reboots,
+and afterwards records what the box now is. Run it from your laptop, so it
+can wait for the node to come back.
+
 Optionally, get pushed rather than having to look: install the ntfy app on
 your phone and run `/node-notify <node> --setup`. It generates two random
 topic names for you to store in a KeePassXC entry with URL

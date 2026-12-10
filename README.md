@@ -16,7 +16,7 @@ It has three parts:
 
 - **Markdown declarations.** A node profile and use-case documents in your git
   fork say what each node runs.
-- **[Agent Skills](#skills).** Twenty-one skills, such as `/bootstrap-node`,
+- **[Agent Skills](#skills).** Twenty-three skills, such as `/bootstrap-node`,
   `/apply-use-case` and `/rebuild-node`, turn those declarations into hardened
   boxes. They run services as rootless podman containers under systemd and
   reach the nodes over Tailscale.
@@ -198,6 +198,7 @@ and `.agents/skills`, and you invoke them as `/<name>`.
 | | [`/bootstrap-node`](skills/bootstrap-node/SKILL.md) | Takes a fresh box to the baseline: SSH keys, hardening, tailnet, the fork cloned. Resumable |
 | | [`/onboard-node`](skills/onboard-node/SKILL.md) | Adopts a box that is already running, without flattening it; running services become declarations |
 | | [`/rebuild-node`](skills/rebuild-node/SKILL.md) | Whole-node disaster recovery: triage, base repair, every use-case rebuilt in order, data restored |
+| | [`/upgrade-node`](skills/upgrade-node/SKILL.md) | Moves a node in place to a newer OS release: prerequisites, a staged transaction, a confirmed reboot, then the box re-recorded |
 | Use-cases | [`/create-use-case`](skills/create-use-case/SKILL.md) | Writes a new use-case declaration from a description, then hands it to apply |
 | | [`/apply-use-case`](skills/apply-use-case/SKILL.md) | Materializes a declaration on the node: volumes, secrets, quadlets, services, firewall |
 | | [`/modify-use-case`](skills/modify-use-case/SKILL.md) | Changes an active use-case and restarts only what changed |
@@ -298,7 +299,7 @@ release may still change them, and the [changelog](CHANGELOG.md) says when.
 | `/lab` | End to end: a prototype with restore points, extracted as a runbook, replayed on a fresh box, promoted into the fork |
 | `/audit-use-case` | Its firewall read-back, on a real node |
 | `/node-notify` | The ntfy channel's server behaviour, on a real node |
-| `/modify-use-case`, `/remove-use-case`, `/list-use-cases`, `/node-maintenance` | Not yet run end to end |
+| `/modify-use-case`, `/remove-use-case`, `/list-use-cases`, `/node-maintenance`, `/upgrade-node` | Not yet run end to end |
 
 Each recipe's *Observed dialects* table records exactly which systems a step
 has been verified on. The hardening added after 0.1.0 (kernel parameters, SSH

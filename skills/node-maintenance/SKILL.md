@@ -307,6 +307,8 @@ Delegated — these are not this command's to fix:
 - **Reboot a node unattended**, or render automation that could. Applying
   updates and acting on the reboot they request are separate decisions, and the
   second one is always the admin's.
+- **Move a node to a newer OS release.** `os-packages-current` stays within
+  the running release; crossing to the next one is `/upgrade-node`.
 - **Write `node.yaml:hardening`.** It reports a discrepancy there and emits
   `/bootstrap-node <node>`; recording a corrected value without repairing it
   would make the profile claim a posture nobody restored.
