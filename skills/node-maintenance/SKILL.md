@@ -80,14 +80,21 @@ the same day; that is the design, not a compromise.
    § "The posture catalog".` Naming it is deliberate: an id nobody recognises
    is almost always a typo, and ignoring it silently would drop an outcome the
    admin believes is covered.
-3. **`mode: auto` on an id absent from `verified_auto`** — `<id> is set to auto
+3. **An invalid `exclude`** on a posture entry — `Refusing posture exclusion
+   in <file>: <reason>.` The reason is one of: `exclude is node-layer only`;
+   `<id> is not a per-use-case item`; `no use-case '<slug>' in
+   nodes/<self>/use-cases/`; `an exclusion needs a note`. The rules are
+   `conventions/references/maintenance-manifest.md` § "Merge rule". An
+   exemption nobody can see, or one that names nothing, is the silence the
+   posture exists to prevent.
+4. **`mode: auto` on an id absent from `verified_auto`** — `<id> is set to auto
    but has never completed an interactive run on <self>. Run it interactively
    once; it is promotable afterwards.`
-4. **Timer half without a systemd service manager** —
+5. **Timer half without a systemd service manager** —
    `Refusing to render maintenance automation: the timer requires systemd;
    system_facts.service_manager is '<value>'.` The interactive assessment still
    runs in full. The refusal names the failing capability, never the system.
-5. **Node unreachable** — not a refusal. The run continues against the
+6. **Node unreachable** — not a refusal. The run continues against the
    repo-only half of the inventory, marks every node-dependent item `UNKNOWN`,
    and says so in the report. A sweep that cannot reach the box can still find
    a use-case whose backup has never been proven.
@@ -104,11 +111,11 @@ the same day; that is the design, not a compromise.
    `conventions/references/maintenance-manifest.md` § "Merge rule". If the
    fork-wide file does not exist, run its first-run walkthrough now — author it
    at the default posture (every item `report`), commit it with its journal
-   entry, and continue. Apply refusals 2 and 3 against the merged result.
+   entry, and continue. Apply refusals 2, 3 and 4 against the merged result.
 
-   Record which items came from the node layer; these are the run's reported
-   deviations, and they are what makes a local exception visible rather than
-   silent.
+   Record which items came from the node layer — a `mode` or an `exclude`;
+   these are the run's reported deviations, and they are what makes a local
+   exception visible rather than silent.
 
 3. **Build the inventory** per `references/maintenance-recipes.md` § "The
    inventory join". This is pure repo reading and happens before anything
@@ -153,9 +160,9 @@ the same day; that is the design, not a compromise.
 
 6. **Render the findings report** per
    `references/maintenance-recipes.md` § "The findings report": one row per
-   item with verdict, risk and cost; then the posture deviations; then the
-   delegated findings as ready-to-paste invocations. Stop here if
-   `--report-only`.
+   item with verdict, risk and cost; then the posture deviations, each
+   exclusion with its slugs and note; then the delegated findings as
+   ready-to-paste invocations. Stop here if `--report-only`.
 
 7. **Execute accepted items.** Present the menu from that same section
    `[decision: maintenance.act]` and act only on what the admin accepts. Verify each item against its own

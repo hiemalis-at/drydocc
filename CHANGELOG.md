@@ -8,6 +8,26 @@ version is 0, a minor release may change conventions or the command surface.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-10
+
+### Guidance and conventions
+
+- **A use-case can be exempted from one maintenance posture item.** The
+  node-layer `nodes/<node>/maintenance.yaml` accepts an optional `exclude:
+  [<slug>]` on a posture entry, e.g. on `data-recoverable` for a use-case whose
+  data is disposable by design. The excluded use-case leaves that item's scope
+  entirely: no finding, no DRIFT, no alert. The item still holds every other
+  use-case on the node to the bar, which `mode: off` cannot do. Four rules keep
+  an exemption honest, and each breach is a refusal:
+  - it is node-layer only, never fork-wide;
+  - it needs a `note`;
+  - every slug must name a use-case doc on the node;
+  - it is accepted only on items the posture catalog marks per-use-case,
+    which today is `data-recoverable` alone.
+
+  `/node-maintenance` reports every exclusion as a deviation, with its note,
+  on every run. The field is optional, so existing manifests need no edits.
+
 ## [0.7.0] - 2026-12-09
 
 ### Commands

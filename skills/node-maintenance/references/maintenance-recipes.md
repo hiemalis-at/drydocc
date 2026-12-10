@@ -81,6 +81,12 @@ the **defaults**; either manifest layer may override an item's severity
 (`conventions/references/maintenance-manifest.md` § "Schema"). Severity is a
 capability question about the node, never a distro one.
 
+**Per-use-case items** judge each active use-case on its own, so a node-layer
+`exclude: [<slug>]` can take one use-case out of the item's scope
+(`conventions/references/maintenance-manifest.md` § "Field descriptions").
+Today only one item is per-use-case: `data-recoverable`. `exclude` on any
+other item is refused.
+
 **Acts** means this skill owns the remedy and will perform it on acceptance.
 **Reports** means another command owns it; the finding ends in a ready-to-paste
 invocation, never in this skill doing the work itself. The split is not
@@ -117,16 +123,24 @@ Two rules govern the join:
    active use-case with volumes is precisely what `data-recoverable` exists to
    say. No `maintenance.yaml` anywhere means first run. An absent
    `system_facts` block means every fact is unknown and `node-facts-fresh`
-   fires with maximum urgency.
+   fires with maximum urgency. The one exception is a use-case the item
+   excludes (rule 3). For that slug the absence is a recorded decision, not
+   an oversight.
+3. **An excluded slug contributes nothing to that item.** A use-case listed in
+   a per-use-case item's merged `exclude` is outside that item's scope on this
+   node. It yields no finding, no verdict, no evidence and no DRIFT. Every
+   other item still judges it. An item whose only applicable use-cases are
+   all excluded reports `N/A`.
 
 ### Fork-wide awareness
 
 The posture merge is what makes one node's sweep aware of the infrastructure.
 Two things are reported from it on every run:
 
-- **Deviations** — each merged item whose `mode` came from the node layer
-  rather than the fork-wide layer, with its `note`. An `off` with no note is
-  itself worth flagging.
+- **Deviations** — each merged item whose `mode` or `exclude` came from the
+  node layer rather than the fork-wide layer, with its `note`. An `off` with
+  no note is itself worth flagging. An exclusion lists its slugs; it cannot
+  lack a note, because the merge refuses one without.
 - **Absent fork-wide layer** — if `nodes/maintenance.yaml` does not exist,
   there is no infrastructure-wide bar at all and every node is improvising.
   Say so once, and offer to author it.
@@ -581,7 +595,9 @@ already in the file, and it never causes a refusal on its own.
 ## Backup coverage and proof
 
 Pure inventory reasoning plus two probed facts. This item **reports**; every
-remedy is another command's.
+remedy is another command's. Its scope is every active use-case declaring
+volumes, minus the slugs in its merged `exclude`. None of the findings below
+applies to an excluded slug, finding 0 included.
 
 Findings, in descending order of seriousness:
 
@@ -1233,6 +1249,7 @@ Posture deviations from the fork-wide bar:
   logs-bounded            auto  (promoted here; fork-wide is report)
   tls-material-valid      off   ("upstream-only; edge proxy terminates TLS")
   build-toolchain-absent  off   ("CI runner builds images")
+  data-recoverable        report  exclude: oauth-gateway ("client registry is disposable; loss forces re-registration")
 
 Delegated — these are not this command's to fix:
   /restore-use-case nextcloud --test   backup never proven restorable
@@ -1365,7 +1382,10 @@ appends its run-log line (§ "Run log").
   the probe that decided the verdict, re-run read-only where the bundled
   probe only emitted a key. For a repo-derived item (`data-recoverable`,
   `credentials-within-rotation-window`) the evidence is the finding's
-  derivation — which use-case, which manifest state decided it. The store is
+  derivation — which use-case, which manifest state decided it. That
+  derivation is frozen at render time from the merged posture, so an
+  excluded slug is absent from it. Adding or removing an exclusion changes
+  the manifest, which makes the automation stale and gets it re-rendered. The store is
   node-local only: never committed, never journaled verbatim, never
   published. § "Log hygiene" rotates it and audits its retention.
 

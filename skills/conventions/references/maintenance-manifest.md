@@ -40,12 +40,26 @@ a decision somebody can see, not a silence.
    - a `mode` or `severity` value outside its enum is a refusal naming the
      value and the file, for the same reason.
    - a catalog `id` absent from **both** files → `mode: report`.
+   - an `exclude` list is checked against four rules. A breach is a refusal
+     naming the file and the rule:
+     - **node layer only** — `exclude` in the fork-wide file is refused. An
+       exclusion is by definition a deviation from the bar.
+     - **per-use-case items only** — the `id` must be one the catalog marks
+       per-use-case (`node-maintenance/references/maintenance-recipes.md`
+       § "The posture catalog"). On any other item, `exclude` is refused, not
+       ignored.
+     - **every slug resolves** — each slug must name a use-case doc at
+       `nodes/<node>/use-cases/<slug>.md`. A slug found only under
+       `_retired/`, or nowhere, is refused with the slug named: it is a typo
+       or a stale exemption.
+     - **a note is mandatory** — the merged entry must carry a `note`. An
+       exemption without a reason is indistinguishable from an oversight.
 4. After merging, every `id` with `mode: auto` must also appear in the **node**
    file's `verified_auto` list. If one does not, refuse and name it: an item
    may only run unattended on a node where it has already been watched to
    succeed. See "The promotion gate" below.
-5. Record which items came from the node layer. These are the run's reported
-   deviations.
+5. Record which items came from the node layer — a `mode` or an `exclude`.
+   These are the run's reported deviations.
 
 `/node-maintenance` reads this merged view once per run.
 
@@ -115,6 +129,9 @@ posture:
     note: "edge proxy terminates TLS; this box is upstream-only"
   - id: node-hardening-holds
     severity: gating          # override: hardening drift on this box pages the admin
+  - id: data-recoverable
+    exclude: [oauth-gateway]  # this use-case only; every other one is still held to the bar
+    note: "client registry and signing keys are disposable; loss only forces clients to re-register"
 
 # ─── written by /node-maintenance; do not hand-edit ───
 
@@ -175,7 +192,17 @@ security_baseline:            # null until the first security-audit run
   only who hears about its drift.
 - **`posture[].note`** — Free text, human-read only. Strongly encouraged
   alongside `off`: a disabled maintenance outcome with no stated reason is
-  indistinguishable from an oversight six months later.
+  indistinguishable from an oversight six months later. Mandatory alongside
+  `exclude`.
+- **`posture[].exclude`** — Optional, **node layer only**: a list of use-case
+  slugs this item does not judge on this node. It is for data or state that is
+  disposable by design, e.g. a use-case whose volume only caches what it can
+  rebuild. Each listed slug leaves the item's per-use-case scope entirely, and
+  every one of its findings goes with it. The item still runs, and still fires,
+  for every other use-case. Only items the posture catalog marks per-use-case
+  accept it. The merge rule above lists the refusals. Because it lives in the
+  node layer, every run reports it as a deviation, together with its note.
+  Narrower than `off`, which silences the item for the whole node.
 
 ### Skill-written half
 
