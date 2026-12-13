@@ -12,7 +12,7 @@ here; nothing else in the lab, and nothing in a skill, changes.
 | `claude.sh` | Claude Code (`claude -p`) | paid | `~/.claude/.credentials.json` | every lab scenario |
 | `vibe.sh` | Mistral Vibe (`vibe -p`) | paid | `~/.vibe/.env` | `whoami` |
 | `pi.sh` | pi (`pi --mode json`) on OpenRouter | free by default; paid for a non-`:free` model | `~/.pi/agent/auth.json` | `whoami`, `web-db` |
-| `codex.sh` | OpenAI Codex CLI (`codex exec`) | paid | `~/.codex/auth.json` | not yet verified |
+| `codex.sh` | OpenAI Codex CLI (`codex exec`) | paid | `~/.codex/auth.json` | `whoami` (one Fedora 44 x86_64 run) |
 
 An adapter is listed as verified only after a lab scenario has passed with it.
 
@@ -150,9 +150,7 @@ CLI availability and login state without making a model request.
 
 Prompts and tool results are sent to the configured OpenAI Codex service.
 Usage may be covered by a subscription or subject to plan limits or API
-billing, depending on the account and selected model. The adapter has not yet
-passed a lab scenario; treat it as experimental until a run is judged by the
-scenario assertions.
+billing, depending on the account and selected model. One Fedora 44 x86_64 `whoami` scenario passed its service, HTTP, and journal assertions. The framework-check assertion was skipped because the checkout has no framework checks. Broader reliability remains unqualified.
 
 ## Writing one
 
