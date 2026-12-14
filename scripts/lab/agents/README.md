@@ -125,33 +125,6 @@ The other free models in `pi/models` either failed `whoami` or are
 unmeasured. For a run that must finish, pin a qualified paid model with
 `--model`.
 
-## OpenAI Codex CLI
-
-Setup, once, in the same environment where the lab runs (for example, inside
-WSL rather than Windows if `lab.py` runs in WSL):
-
-1. Install the Codex CLI using OpenAI's current installation instructions.
-2. Run `codex login` and complete sign-in. This creates
-   `~/.codex/auth.json`; alternatively, provide `OPENAI_API_KEY` to the lab.
-3. Run `scripts/lab/lab.py agents`; `codex` should be ready. A smoke test is
-   `scripts/lab/lab.py run lab/scenarios/whoami.yaml --adapter codex`.
-4. Optionally set `DRYDOCC_LAB_ADAPTER=codex` to make it the default.
-
-The adapter preserves the `PATH` supplied by the lab so its command shims
-remain first. It links only `auth.json` from the real home into the run's
-isolated `CODEX_HOME`. Codex config, rules, memories, plugins and history are
-not copied. It uses `codex exec --json`, resumes the same thread for up to three
-unattended continuation turns, and enables Codex's dangerous approval and
-sandbox bypass to run unattended. This grants full host access: the lab's
-isolated `HOME` and `PATH` shims are not an OS sandbox, and WSL may expose
-mounted Windows files and the network available to WSL. Run it only in an
-environment where that access is acceptable. The adapter's `--check` checks
-CLI availability and login state without making a model request.
-
-Prompts and tool results are sent to the configured OpenAI Codex service.
-Usage may be covered by a subscription or subject to plan limits or API
-billing, depending on the account and selected model. One Fedora 44 x86_64 `whoami` scenario passed its service, HTTP, and journal assertions. The framework-check assertion was skipped because the checkout has no framework checks. Broader reliability remains unqualified.
-
 ## Writing one
 
 Probe the CLI in a scratch directory with an isolated `HOME` first: which
