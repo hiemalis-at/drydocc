@@ -236,7 +236,9 @@ image to roll back to; the fork is the recovery artifact. What that buys, and
 what it does not, follows directly from what is and is not in git:
 
 **In git, and therefore recoverable:** the node profile (`node.yaml`,
-including discovered `system_facts` and the hardening baseline), every
+including discovered `system_facts` and the hardening baseline, plus the
+box-bound `hardware` capacity and `resource_drain` KPI a replacement box
+re-probes and recomputes), every
 use-case declaration with its `spec:` block, the secrets *manifests*, the
 audit manifests, the backup manifests and targets, and the full journal.
 
@@ -330,8 +332,9 @@ framework reasons about.
 ### 7b. Telemetry and notification
 
 Drift answers "does the node match its declaration?"; telemetry answers "is
-the service behaving the way it usually does?". Neither needs a monitoring
-daemon.
+the service behaving the way it usually does?". The resource-drain KPI
+answers a third question — "how full is the box?" — against the hardware
+capacity probed at bootstrap. None of them needs a monitoring daemon.
 
 - **Sampled, not watched.** A one-shot timer counts each container's CPU,
   memory, writable-layer size, restarts, and warning/error log lines every few
@@ -344,6 +347,13 @@ daemon.
   anomaly never re-bases it.
 - **Findings are posture items**, judged at sweep time and reported like any
   other: `resources-within-baseline`, `logs-within-baseline`.
+- **One KPI for the whole box.** `node.yaml:hardware` records probed capacity
+  (CPU, RAM, swap, disks); `node.yaml:resource_drain` records the
+  tightest-resource headroom as one percent, with the axes and each
+  use-case's contribution beside it. `/create-use-case`, `/modify-use-case`
+  and `/remove-use-case` project it from declared limits; the
+  `resource-drain-current` sweep item refreshes it from live readings and
+  baselines. Overcommit warns, never refuses.
 - **Notification is optional and one channel.** `/node-notify` wires a node to
   ntfy: every timer publishes failures, the unattended sweep publishes changes
   in its findings, and each successful run re-arms a scheduled *missed-run

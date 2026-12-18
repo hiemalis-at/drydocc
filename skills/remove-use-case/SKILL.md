@@ -27,7 +27,8 @@ metadata:
 - **Writes:** moves in-repo files under
   `nodes/<self>/use-cases/_retired/`; updates frontmatter
   `status: retired`. Stops units, removes on-node quadlets, drops
-  firewall rules.
+  firewall rules. Refreshes `node.yaml:resource_drain` (the declared
+  projection) to reflect the freed commitment — that block and no other.
 - **Preserves on the node:** `/var/lib/drydocc/volumes/<slug>/` (data)
   and `/etc/drydocc/secrets/<slug>.env` (secrets) — admin removes
   these manually if they want a clean slate.
@@ -138,9 +139,17 @@ metadata:
    actually looked like and where its data last lived, which is worth keeping
    past decommissioning.
 
+7b. **Refresh the drain projection.** The retirement frees the use-case's
+    declared commitment: recompute the declared projection per
+    `node-maintenance/references/maintenance-recipes.md` § "Resource drain"
+    over the remaining non-retired docs and write `node.yaml:resource_drain`
+    (`basis: declared`), reporting the new KPI. With no `hardware` block,
+    report the estimate `n/a` and leave the block as it is.
+
 8. **Journal** the retirement, listing every command run.
 
-9. **Commit + push** doc move + journal + `node.yaml` if the firewall state flipped. The
+9. **Commit + push** doc move + journal + `node.yaml` if the firewall state
+   flipped or the drain projection changed. The
    commit originates from the agent's working copy — the node's when `on_node`,
    the laptop's when `on_client`. After an `on_client` retirement, remind the
    admin to `git pull` on the node's working copy (shared remote).

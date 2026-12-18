@@ -45,7 +45,8 @@ metadata:
     iff Phase 8 is opted into.
 - **Writes (in the repo):**
   - Scaffolds `nodes/<slug>/` if absent (Phase 1 step 2).
-  - Updates `nodes/<self>/node.yaml`: `system_facts` and `identity` from the
+  - Updates `nodes/<self>/node.yaml`: `system_facts`, `identity` and
+    `hardware` from the
     Phase 2 probe, `hardening.*` per reconcile delta, and `remote_ide` from the
     Phase 9 probe. `last_bootstrapped` is set ONLY if every `hardening.*` field
     reaches baseline AND cut-over verification passes during this run.
@@ -142,6 +143,12 @@ it stopped.
    `identity.first_seen: <today>` to `node.yaml:identity`. This is
    always a first write here — `/onboard-node` refuses re-runs outright
    (step 2) rather than auditing drift.
+
+   Probe the box's capacity the same way `bootstrap-node` does at its
+   OS-discovery step (`bootstrap-node/references/hardening-recipes.md`
+   § "Hardware capacity probe") and write `hardware.*` with
+   `.probed: <today>`. Capacity is a discovered fact — never inferred from
+   `distro`, never carried over from an admin claim.
 
    Refuse on capability, never on identity: quadlets are a systemd feature,
    the one hard requirement. If the probe
@@ -322,6 +329,8 @@ its owner.
       delta (per-item resolution from Phase 7).
     - Write the `remote_ide` block from the step-18b probe (`vscode_server`,
       `reason`, `probed: <today>`).
+    - Confirm `hardware.*` is present from the step-5 probe; a resume that
+      skipped it re-runs that probe rather than guessing capacity.
     - Set `last_bootstrapped: <ISO8601 UTC timestamp>` **only if**
       every `hardening.*` field is now at baseline (`firewall: enabled`,
       `fail2ban: enabled`, `ssh_root_login: disabled`,

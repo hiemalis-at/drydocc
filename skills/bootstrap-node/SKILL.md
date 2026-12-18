@@ -26,8 +26,8 @@ metadata:
 - **Writes (in the repo):**
   - Scaffolds `nodes/<slug>/` (`node.yaml`, `journal/`, `use-cases/`) — Phase 0.
   - Progressively fills `node.yaml`: `distro/distro_version/arch`,
-    `system_facts.*`, `identity.*`, `provisioning.*`, `ssh.*`, `hardening.*`,
-    `last_bootstrapped`.
+    `system_facts.*`, `identity.*`, `hardware.*`, `provisioning.*`, `ssh.*`,
+    `hardening.*`, `last_bootstrapped`.
   - Appends one journal entry under `nodes/<slug>/journal/` with `scope: hardening`.
 - **Writes (on the admin laptop):**
   - `~/.ssh/doccap-at-<slug>` (0600) when a key is generated (`secrets`
@@ -185,15 +185,20 @@ Consult `references/hardening-recipes.md` for each idempotent snippet.
     Also probe machine identity via `references/hardening-recipes.md`
     § "Machine identity probe" and write `identity.machine_id_hash` /
     `.host_key_fingerprint` (`.first_seen` only if the block is not already
-    present). In audit-&-repair mode, compare all of the above,
-    **including `identity`**, to the existing values and **warn on drift** (do
-    not silently overwrite). A `system_facts` or `identity` mismatch — a box
-    whose tooling changed generation, or whose machine id changed, since the
+    present), and probe the box's capacity via § "Hardware capacity probe"
+    and write `hardware.*` (with `.probed`). For `source: vm`, warn — never
+    refuse — where the capacity probe disagrees with the `provisioning`
+    request. In audit-&-repair mode, compare all of the above,
+    **including `identity` and `hardware`**, to the existing values and **warn on drift** (do
+    not silently overwrite). A `system_facts`, `identity` or `hardware` mismatch — a box
+    whose tooling changed generation, whose machine id changed, or whose RAM
+    or core counts changed, since the
     last run — is exactly what this step exists to catch. Show each old and
     live value side by side; once the admin confirms the box was replaced or
     retooled, **record the live values** (`identity.first_seen` excepted). A
     profile describing a box that is no longer there would make every later
-    apply render for the wrong firewall tool, MAC framework or architecture. If
+    apply render for the wrong firewall tool, MAC framework or architecture,
+    and every capacity judgement divide by the wrong denominator. If
     the admin cannot account for the drift, stop and journal `partial`.
 15. **Detect the SSH server + usable key algorithms** (`references/hardening-recipes.md`
     § "SSH server & algorithm detection"). Record `ssh.server`.
@@ -345,15 +350,15 @@ escalating with `sudo`. Consult `references/hardening-recipes.md`.
     `hardening.name_responders: disabled`,
     `hardening.tailscale: joined` (`deferred` when the tailnet is off), the `remote_ide` block from the step-29b probe
     (`vscode_server`, `reason`, `probed: <today>`), plus any
-    `provisioning.*`/`ssh.*`/`system_facts.*`/`identity.*` not yet written (the
-    latter two should already be set from step 14; confirm rather than
+    `provisioning.*`/`ssh.*`/`system_facts.*`/`identity.*`/`hardware.*` not yet written (the
+    latter three should already be set from step 14; confirm rather than
     re-detect).
 32. Append a journal entry at `nodes/<slug>/journal/YYYY-MM-DD-HHMM-bootstrap.md`
     per the `conventions` skill's `references/journal.md`:
     - frontmatter: `scope: hardening`, `outcome: success` (or `partial`/`failed`),
       `trigger: /bootstrap-node <slug>`, `commit_before`/`commit_after`, actor.
     - `## What was done` — bullet list (provisioning, key, hardening), naming
-      the `system_facts` and `identity` discovered in step 14 explicitly (the
+      the `system_facts`, `identity` and `hardware` discovered in step 14 explicitly (the
       **hash**, never the raw machine id); see `references/journal.md` for the
       phrasing. Also name the forwarding verdict (step 28b), and the integrity
       database path and its `sha256:` hash (step 30b). That hash is the

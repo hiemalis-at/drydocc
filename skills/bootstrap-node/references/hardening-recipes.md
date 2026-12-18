@@ -15,6 +15,8 @@ provisioning lives in the sibling `provision-vm` skill.
 - [Machine identity probe](#machine-identity-probe)
 - [System facts discovery](#system-facts-discovery) — the Phase 2 producers for
   the `system_facts` ledger; `service_manager` is the one hard refusal gate
+- [Hardware capacity probe](#hardware-capacity-probe) — the Phase 2 producers
+  for `node.yaml:hardware`; capacity is probed, never assumed
 - [Create doccap via root password](#create-doccap-via-root-password)
 - [Generate or import the doccap-at-\<self\> keypair](#generate-or-import-the-doccap-at-self-keypair)
 - [Install pubkey via password](#install-pubkey-via-password)
@@ -261,6 +263,68 @@ the first answer was not an artefact of the probe itself.
 mode, compare against the existing block and **warn on drift** rather than
 overwriting: a box whose tooling changed generation since the last run is
 exactly what this step exists to catch.
+
+## Hardware capacity probe
+
+Run over the root connection in **Phase 2**, alongside the system-facts
+discovery; `/onboard-node` runs the same probes at its pre-flight. The block
+these produce is the denominator every capacity judgement divides by — the
+resource-drain KPI (`node-maintenance/references/maintenance-recipes.md`
+§ "Resource drain") and the declaration-time projection the use-case commands
+report.
+
+**Goal.** Every key in `node.yaml:hardware` holds a value that came from
+asking *this box*, or the block is absent and every consumer treats capacity
+as unknown. No value is inferred from `distro`, from a VM request, or from
+what a box of this kind "usually" has.
+
+**Fact.** No dialect selects here: procfs and sysfs are the target shape, the
+same no-dialect status § "Telemetry sampling" has. The producers, each
+independent:
+
+```bash
+# CPU model — verbatim, never normalised
+grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //'
+# Logical processors (the CPU capacity unit — CPUQuota 100% = one of these)
+nproc
+# Physical cores — unique (physical id, core id) pairs where the kernel reports them
+awk -F: '/physical id/{p=$2} /core id/{print p"-"$2}' /proc/cpuinfo | sort -u | wc -l
+# Memory and swap, MiB
+awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo
+awk '/^SwapTotal:/{print int($2/1024)}' /proc/meminfo
+# Whole block devices — size in GB (sysfs sizes are 512-byte sectors), rotational flag
+for d in /sys/block/*; do
+  n=$(basename "$d")
+  case "$n" in loop*|ram*|zram*|dm-*|md*) continue ;; esac   # logical devices double-count their backing disks
+  printf '%s %s %s\n' "$n" "$(( $(cat "$d/size") * 512 / 1000000000 ))" "$(cat "$d/queue/rotational" 2>/dev/null || echo unknown)"
+done
+```
+
+Where the CPU topology fields are absent (some kernels report neither
+`physical id` nor `core id`), physical cores are not knowable from cpuinfo:
+record `cores` equal to `threads` and journal that the topology was not
+reported — never invent a core count. A `model name` line that is absent is
+recorded as `unknown`, not guessed from the architecture. `lsblk -bdno
+NAME,SIZE,ROTA`, when the tool is present, is an independent cross-check on
+the disk list, never a requirement.
+
+**Verification.** Re-read the block back from `node.yaml` and confirm every
+key holds a probed value or `unknown`. Then ask a second, different source:
+`nproc` must equal the count of `/sys/devices/system/cpu/cpu[0-9]*`
+directories, and each recorded disk size must agree with
+`/sys/block/<dev>/size` × 512 within the GB rounding. Memory and swap are
+direct kernel reports, not derivations — the re-read is their check. A
+mismatch means the probe read the wrong thing; fix it before writing.
+
+**Record.** `hardware.*` plus `hardware.probed: <today>` in `node.yaml`,
+journaled in the same commit (`conventions` skill's `references/node-profile.md`,
+`references/journal.md`). In audit-&-repair mode, compare against the existing
+block and **warn on drift** rather than overwriting: a box whose RAM or core
+counts changed is box-replacement evidence, and the admin accounts for it
+before the live values are recorded. For `source: vm`, a disagreement with
+the `provisioning` request (`vcpus`, `memory_mb`, `disk_gb`) is a warning, not
+a refusal — the request is what was asked for, the probe is what the guest
+reports.
 
 ## Create doccap via root password
 

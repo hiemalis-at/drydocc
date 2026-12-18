@@ -8,6 +8,39 @@ version is 0, a minor release may change conventions or the command surface.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-18
+
+### Commands
+
+- **Nodes record their hardware capacity.** `/bootstrap-node` and
+  `/onboard-node` probe the box at OS discovery and write a `hardware:` block
+  to `node.yaml`: CPU model, physical cores and logical threads, RAM, swap,
+  and whole-disk sizes. Capacity is discovered, never assumed from the distro
+  or a VM request; a re-run warns on capacity drift — a box with different
+  RAM or core counts is a different box — and a VM whose probe disagrees with
+  its provisioned request warns rather than refuses.
+- **One resource-drain KPI per node.** `node.yaml:resource_drain` holds a
+  single percent — the tightest of the memory, CPU and disk utilization axes
+  — with the axes, the binding constraint and each use-case's contribution
+  stored beside it. `/create-use-case` projects it from the new declaration's
+  resource limits and the node's capacity, and warns loudly when a projection
+  exceeds the box — limits are ceilings, not reservations, so overcommit is
+  reported, never refused. `/modify-use-case` and `/remove-use-case` refresh
+  the projection when demand changes. `/node-maintenance` gains a
+  `resource-drain-current` posture item that replaces the estimate with
+  observed drain at every sweep, once telemetry baselines exist. A node with
+  no `hardware` block reports the estimate as unavailable until a bootstrap
+  re-run records capacity.
+
+### Guidance and conventions
+
+- The node profile schema gains the `hardware` and `resource_drain` blocks.
+  Both are box-bound: a runbook moved to another machine strips them, and the
+  new box re-probes and recomputes.
+- The maintenance posture catalog grows to twenty items;
+  `resource-drain-current` defaults to `report` like the rest, and its drift
+  thresholds (85% warn, 95% critical) are catalog constants.
+
 ## [0.8.0] - 2026-12-18
 
 ### Commands

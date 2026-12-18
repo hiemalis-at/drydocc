@@ -38,6 +38,18 @@ identity:
   machine_id_hash: "sha256:…"      # hash of the host machine id, never the raw value
   host_key_fingerprint: "SHA256:…" # the node's own ssh host key
   first_seen: 2026-05-18            # ISO date identity was first recorded
+hardware:                        # box-bound capacity, probed — absent = unknown
+  cpu:
+    model: "AMD EPYC 7443P 24-Core Processor"  # verbatim probe string, never normalised
+    cores: 24                    # physical cores
+    threads: 48                  # logical processors — the CPU capacity unit
+  memory_mb: 65536               # total RAM, MiB
+  swap_mb: 0                     # total swap, MiB
+  disks:                         # whole block devices
+    - device: nvme0n1
+      size_gb: 500
+      rotational: false
+  probed: 2026-05-18             # ISO date capacity was last (re)probed
 hostname: vps-fra-01
 doccap_user: doccap
 ssh_fallback_port: 42022
@@ -80,6 +92,23 @@ remote_ide:
   vscode_server: compatible      # compatible | incompatible | unknown
   reason: ""                     # short note when incompatible (empty otherwise)
   probed: 2026-05-18             # ISO date the probe last ran (or null)
+resource_drain:                  # the drain KPI — absent = never computed
+  evaluated: 2026-05-18T14:22:00Z  # ISO datetime of the last computation
+  basis: observed                # declared | observed
+  kpi_percent: 62                # max of the axes — tightest-resource headroom
+  binding_axis: memory           # memory | cpu | disk
+  axes:
+    memory_percent: 62
+    cpu_percent: 41
+    disk_percent: 55             # null when unknown
+  use_cases:                     # per-slug contribution to the axes
+    nextcloud:
+      memory_percent: 38
+      cpu_percent: 22
+      basis: baseline            # baseline | limits | unbounded
+  coverage:                      # declared basis only
+    containers_with_limits: 3
+    containers_total: 5
 secrets:
   required_env:
     - name: DOCCAP_TS_KEY
@@ -177,6 +206,21 @@ a field's name and enum do not convey.
     business sitting in git in clear; a hash still compares.
   - **`first_seen`** — ISO date the block was first written. Never rewritten
     on a re-run; drift is reported against the other two fields.
+- **`hardware`** — The box's **probed capacity**: CPU model/cores/threads,
+  RAM, swap, and whole-disk sizes. Discovered by a live probe during
+  `/bootstrap-node` / `/onboard-node` OS discovery, exactly as
+  `system_facts` is — never inferred from `distro`, never carried over from
+  a VM request. `cpu.threads` (logical processors) is the CPU capacity unit,
+  matching `CPUQuota` semantics (100% = one logical CPU). A **missing block**
+  means unknown: a consumer that needs capacity reports `n/a` and points at
+  `/bootstrap-node`, never guesses. On audit-&-repair re-runs, capacity
+  drift is **warned, not silently overwritten** — a box with different RAM
+  or core counts is box-replacement evidence. For `source: vm`, a
+  disagreement with the `provisioning` request is a warning, never a
+  refusal: the request is what was asked for, the probe is what the guest
+  reports. `/node-maintenance` never writes this block. The concrete probe:
+  `bootstrap-node/references/hardening-recipes.md` § "Hardware capacity
+  probe".
 - **`hostname`** — Often equals `name`, but may differ (e.g. a DNS CNAME alias).
 - **`doccap_user`** — Owns rootless podman, systemd user services, and agent
   operations. Skills run commands as this user.
@@ -282,6 +326,27 @@ a field's name and enum do not convey.
     `"32-bit arm unsupported"`); empty string otherwise.
   - **`probed`** — ISO date (YYYY-MM-DD) the probe last ran, or `null` if never
     probed.
+- **`resource_drain`** — The node's resource-drain KPI: one integer percent,
+  the **tightest-resource headroom** — the max of the memory, CPU and disk
+  axis percentages — with the axes, the binding axis and each use-case's
+  contribution stored beside it so the number is checkable, never trusted.
+  The formulas, thresholds and evidence rules live in
+  `node-maintenance/references/maintenance-recipes.md` § "Resource drain";
+  this block is their output. A **missing block** means never computed.
+  - **`basis`** — `declared` is a projection from declared `resources:`
+    limits and fresh telemetry baselines (pure repo math, no node access);
+    `observed` is a sweep's live reading. The writers are split in Lifecycle
+    below.
+  - **`kpi_percent`** / **`binding_axis`** — The max of the axes and which
+    axis won it; ties break memory > cpu > disk. An axis is `null` when
+    unknown and never enters the max.
+  - **`use_cases.<slug>.basis`** — What decided that slug's contribution:
+    `baseline` (a fresh telemetry baseline's p95), `limits` (its declared
+    `resources:`), or `unbounded` (no limits — contributes zero and is
+    flagged, never assumed small).
+  - **`coverage`** — Declared basis only: how many of the node's containers
+    carry limits at all. A projection with low coverage is a floor, not an
+    estimate of the whole box.
 - **`secrets.required_env`** — List of node/bootstrap-level secret **environment-variable names** the agent must be able to resolve (per-use-case secret names live in their `<slug>.secrets.yaml` manifests, not here). Written at scaffold time and read before any later interaction (e.g. use-case setup/audit) so the agent can confirm required secrets are available. Each entry:
   - **`name`** — The env-var name resolved env-var-first per `secrets` (e.g. `DOCCAP_TS_KEY`).
   - **`purpose`** — One-line description.
@@ -303,8 +368,10 @@ follows:
 |---|---|
 | `distro`, `distro_version`, `arch`, `system_facts` | removed — `/bootstrap-node` probes them |
 | `identity` | removed — it *is* the box |
+| `hardware` | removed — `/bootstrap-node` probes the new box's capacity |
 | `ssh` | removed — the server is probed, and the admin's key is made for the new box |
 | `remote_ide` | removed — probed |
+| `resource_drain` | removed — capacity differs; the next declaration event or sweep recomputes it |
 | `provisioning` | `{source: running}` — the new box already exists |
 | `hardening.*` | `unknown` — a posture is only what was verified on this box |
 | `last_bootstrapped` | `null` |
@@ -324,22 +391,28 @@ SKILL.md — not here.
 
 1. **`/bootstrap-node <slug>`** (fresh boxes) — scaffolds the stub in Phase 0
    (`hardening.*: unknown`, `last_bootstrapped: null`), then fills
-   `distro`/`distro_version`/`arch`/`system_facts.*`/`identity.*`/`ssh.*` from
+   `distro`/`distro_version`/`arch`/`system_facts.*`/`identity.*`/`hardware.*`/`ssh.*` from
    **live probes** in Phase 2, `hardening.*` in Phase 3, and
    `provisioning.*`/`remote_ide`/`last_bootstrapped` in Phase 6. Never from
    admin claims — always discovered.
 2. **`/onboard-node <slug>`** (existing, externally-configured boxes) — writes
-   the same fields, including `identity.*`, but every `hardening.*` change is
+   the same fields, including `identity.*` and `hardware.*`, but every `hardening.*` change is
    gated on per-item admin approval, and discovered containers become
    `status: planned` use-case docs. Sets `last_bootstrapped` only if
    every field reaches baseline AND cut-over verification passes.
 3. **Audit** — re-running `/bootstrap-node` on a node with `last_bootstrapped`
-   set triggers audit-&-repair: live state, including `identity.*`,
+   set triggers audit-&-repair: live state, including `identity.*` and
+   `hardware.*`,
    is compared to the declared values, drift is warned rather than
    auto-corrected, and `node.yaml` is updated honestly. `/audit-use-case` never
    writes this file.
-4. **`/node-maintenance`** — writes `system_facts` and **nothing else**,
-   when its `node-facts-fresh` item re-probes stale facts. It never
+4. **`/node-maintenance`** — writes `system_facts` (when its
+   `node-facts-fresh` item re-probes stale facts) and `resource_drain` (when
+   its `resource-drain-current` item computes the KPI), and **nothing else**.
+   It never writes `hardware.*`: capacity is established at OS discovery and
+   re-checked by audit-&-repair, and a maintenance sweep recording new
+   capacity without accounting for the change would hide a replaced box.
+   It never
    writes `hardening.*`: that block describes protections whose repair belongs
    to audit-&-repair above, and recording a corrected value without restoring
    the protection would make this file claim a posture nobody re-established.
@@ -349,6 +422,13 @@ SKILL.md — not here.
    `detected`), and nothing else. The facts come from the same live probes
    `/bootstrap-node` uses, run on the upgraded box, never carried over from
    the old release.
+6. **`/create-use-case`, `/modify-use-case`, `/remove-use-case`** — write
+   `resource_drain` with `basis: declared`: the projection recomputed from
+   every non-retired doc's declared limits and fresh telemetry baselines, in
+   the same commit as the declaration change. They never write `basis:
+   observed` — a live reading belongs to the sweep — and never write
+   `hardware.*`. With no `hardware` block they report the estimate `n/a`
+   and leave `resource_drain` absent.
 
 ## Example
 

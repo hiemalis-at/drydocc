@@ -24,6 +24,18 @@ identity:
   machine_id_hash: "sha256:EXAMPLEsbcMachineIdHash0123456789abcdef0123456789abcdef0123"
   host_key_fingerprint: "SHA256:Qz8Rv2wEXAMPLEsbcHostKeyFingerprint0123456789abc"
   first_seen: 2026-08-07
+hardware:
+  cpu:
+    model: "Cortex-A72"           # verbatim probe string — an SBC reports its part, not a marketing name
+    cores: 4
+    threads: 4
+  memory_mb: 4096
+  swap_mb: 0
+  disks:
+    - device: mmcblk0
+      size_gb: 64
+      rotational: false
+  probed: 2026-08-07
 hostname: example-sbc
 doccap_user: doccap
 ssh_fallback_port: 42022
@@ -53,6 +65,8 @@ remote_ide:
   vscode_server: unknown
   reason: ""
   probed: null
+# resource_drain absent: never computed on this node — a missing block is legal,
+# and the next declaration event or maintenance sweep writes it.
 secrets:
   required_env:
     - name: DOCCAP_TS_KEY

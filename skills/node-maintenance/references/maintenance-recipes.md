@@ -13,7 +13,7 @@ live in the `conventions` skill; this file assumes them.
 
 ## Contents
 
-- [The posture catalog](#the-posture-catalog) — the nineteen outcomes, closed set
+- [The posture catalog](#the-posture-catalog) — the twenty outcomes, closed set
 - [The inventory join](#the-inventory-join) — what is read, and what it decides
 - [The bundled assessment probe](#the-bundled-assessment-probe) — one read-only
   round trip
@@ -33,6 +33,7 @@ live in the `conventions` skill; this file assumes them.
   own baseline
 - [Telemetry sampling](#telemetry-sampling)
 - [Baselines and anomalies](#baselines-and-anomalies)
+- [Resource drain](#resource-drain) — the node-level KPI against probed capacity
 - [Risk and cost classification](#risk-and-cost-classification)
 - [The findings report](#the-findings-report)
 - [Rendering the automation](#rendering-the-automation)
@@ -43,7 +44,7 @@ live in the `conventions` skill; this file assumes them.
 
 ## The posture catalog
 
-Nineteen outcomes. The set is **closed** — a fork cannot add an id, because an id
+Twenty outcomes. The set is **closed** — a fork cannot add an id, because an id
 without a derivation and a verification here is a promise nothing can keep.
 Adding one is a change to this file and the skill that reads it.
 
@@ -64,6 +65,7 @@ reports `n/a` and costs nothing.
 | `credentials-within-rotation-window` | no declared secret is past its stated rotation window | ≥1 secrets manifest declares `rotates:` | **reports** → `secrets` | note |
 | `resources-within-baseline` | every container's CPU and memory behave the way its own baseline says they do | ≥1 active use-case declares containers | **reports**; acts only on an accepted re-base | note |
 | `logs-within-baseline` | no container's error output has risen above its own baseline | ≥1 active use-case declares containers | **reports**; acts only on an accepted re-base | note |
+| `resource-drain-current` | `node.yaml:resource_drain` describes the box's drain as of this sweep — one KPI percent, the tightest-resource headroom | `node.yaml:hardware` is present | **acts** — writes the `resource_drain` block, agent-present only | note |
 | `node-hardening-holds` | live firewall, fail2ban, sshd and kernel state still match what `hardening.*` claims | any of those `hardening.*` fields is not `unknown` | **reports** → `/bootstrap-node` | note |
 | `access-reviewed` | no unexpected root-equivalent, passwordless or key-holding account, and no unreviewed sudo rule | always | **reports** | note |
 | `privileged-files-within-baseline` | the setuid/setgid and world-writable sets are the ones last accepted | always | **reports**; re-base on acceptance | note |
@@ -103,13 +105,13 @@ already exists; none of it is collected specially for maintenance.
 | Source | Fields read | Decides |
 |---|---|---|
 | `nodes/maintenance.yaml` + `nodes/<node>/maintenance.yaml` | merged `posture[]`, `schedule`, skill-written half | which items run, in which mode, and the reported deviations |
-| `nodes/<node>/use-cases/*.md` (excluding `_retired/`) | `status`, `containers`, `ports`, `volumes`, `spec.containers.*.image`, `has_secrets`, `last_applied` | the applicability of image, TLS, log and backup items |
+| `nodes/<node>/use-cases/*.md` (excluding `_retired/`) | `status`, `containers`, `ports`, `volumes`, `spec.containers.*.image`, `spec.containers.*.resources`, `has_secrets`, `last_applied` | the applicability of image, TLS, log and backup items; the declared drain projection |
 | `nodes/<node>/use-cases/*.backup.yaml` | `schedule`, `retention.keep`, `automation_rendered_commit`, `last_backup*`, `last_restore_test*` | every `data-recoverable` finding |
 | `nodes/backup-targets.yaml` + node layer | merged target list | whether a declared backup has a target that still exists |
 | `nodes/<node>/use-cases/*.secrets.yaml` | key names, `rotates`, `purpose` | `credentials-within-rotation-window` |
 | `nodes/<node>/use-cases/*.audit.yaml` | the `telemetry:` block only | thresholds, exclusions, and the baseline both telemetry items judge against |
 | `nodes/notify.yaml` + node layer | presence, event routing | whether the rendered automation publishes, and what |
-| `nodes/<node>/node.yaml` | `system_facts.*`, `hardening.*`, `tailscale_hostname`, `ssh.public_key_fingerprint`, `detected` | dialect selection, the applicability of the security items, and which key on `doccap` is the admin's |
+| `nodes/<node>/node.yaml` | `system_facts.*`, `hardening.*`, `hardware.*`, `resource_drain`, `tailscale_hostname`, `ssh.public_key_fingerprint`, `detected` | dialect selection, the applicability of the security items, the drain KPI's denominator and last value, and which key on `doccap` is the admin's |
 | `nodes/<node>/maintenance.yaml` (skill-written half) | `security_baseline` | what each security-audit item compares against |
 | `nodes/<node>/journal/*.md` | most recent `scope: maintenance` entry; every entry since the last integrity re-base | how long since the last sweep; the recorded integrity hash and the paths framework commands wrote |
 
@@ -208,6 +210,12 @@ Keys the probe emits:
 | `fact:<key>` | re-probed `system_facts` value | `node-facts-fresh` |
 | `tsamples:<slug>` | `<line count>\|<newest sample epoch>`, or `absent` | both telemetry items |
 | `telemetry_timer` | `active` / `inactive` / `absent` | both telemetry items |
+| `mem_total_kb` | `MemTotal` from `/proc/meminfo`, kB | `resource-drain-current` |
+| `mem_available_kb` | `MemAvailable` from `/proc/meminfo`, kB | `resource-drain-current` |
+| `loadavg1` | the 1-minute load average from `/proc/loadavg` | `resource-drain-current` |
+| `cpu_threads` | logical processor count (`nproc`) | `resource-drain-current` |
+| `podman_root` | the mount holding the podman store (`podman info` graph root, resolved to its filesystem) | `resource-drain-current` |
+| `fs:<mount>` | `<used_kb>\|<total_kb>` for each local filesystem holding the podman store or a declared volume root; tmpfs excluded | `resource-drain-current` |
 | `notify_helper` | `present` / `absent` | whether the automation can publish |
 | `sshd_*`, `root_akeys`, `responder`, `responders_probed`, `sysctl_*`, `kernel_dropin`, `ts_advertises_routes`, `firewall_status`, `fail2ban` | as `onboard-node/references/onboard-recipes.md` § "Inventory probes" emits them | `node-hardening-holds` |
 | `uid0:<account>`, `emptypw:<account>`, `shell:<account>` | `1` per account, or `no-probe` | `access-reviewed` |
@@ -578,7 +586,9 @@ uses, or where `system_facts` is absent entirely, re-run the same probes
 `/bootstrap-node` uses to establish facts, compare each against what is
 recorded, and write back **only** the keys that actually changed.
 
-This is the one item that writes `node.yaml`, and it writes exactly one block.
+This item writes exactly one block of `node.yaml` — `system_facts`. The other
+block maintenance owns, `resource_drain`, belongs to `resource-drain-current`
+(§ "Resource drain").
 `hardening.*` is never touched here even when a probe reveals it is wrong —
 that block describes protections whose repair belongs to the bootstrap
 audit-and-repair pass, and recording a corrected value without repairing it
@@ -1192,6 +1202,96 @@ a figure that could identify data and never a log line.
 
 ---
 
+## Resource drain
+
+`resource-drain-current` answers "how full is this box?" — one integer
+percent, the **tightest-resource headroom**: the max of the memory, CPU and
+disk axis percentages. Telemetry (§ "Baselines and anomalies") judges each
+container against its own past; this item judges the node against its
+capacity (`node.yaml:hardware`). A node can pass every anomaly rule and
+still be full — this is the item that says so, and the number it writes is
+the same KPI the use-case commands project at declaration time.
+
+**Goal.** `node.yaml:resource_drain` describes the box's drain as of this
+sweep — `kpi_percent`, `axes`, `binding_axis`, per-use-case contributions —
+or the item reports why it cannot: `hardware` absent (`n/a`, naming
+`/bootstrap-node <node>`), node unreachable (`UNKNOWN`, block not rewritten).
+
+**Fact.** No dialect selects here: the inputs are the bundled probe's
+capacity keys (`mem_total_kb`, `mem_available_kb`, `loadavg1`, `cpu_threads`,
+`podman_root`, `fs:<mount>`), `node.yaml:hardware`, the use-cases' declared
+`resources:` and the telemetry baselines. Two computations, one block:
+
+**Declared projection** (`basis: declared`) — pure repo math, no node access;
+the same computation `/create-use-case`, `/modify-use-case` and
+`/remove-use-case` write at declaration time. Every non-retired doc counts —
+a `planned` doc's commitment exists at declaration. Per slug, the best
+available evidence decides the contribution:
+
+1. a **fresh** telemetry baseline (§ "When a baseline is stale"): its
+   `mem_bytes` p95 and `cpu_pct` p95;
+2. else the declared `resources:`: `memory_max` (fallback `memory_high`)
+   and `cpus`;
+3. else **unbounded**: contributes zero, is marked `basis: unbounded`, and
+   is counted against `coverage` — never assumed small.
+
+```
+memory_percent = 100 × Σ memory contributions ÷ (hardware.memory_mb × 1048576)
+cpu_percent    = 100 × Σ CPU contributions ÷ (hardware.cpu.threads × 100)
+```
+
+A baseline's `cpu_pct` and a declared `cpus` share one unit: 100% = one
+logical CPU (`CPUQuota` semantics), so both divide by `threads`. The disk
+axis carries the last observed `disk_percent` (data growth is not
+declarable), else `null`. `coverage` records containers with limits over
+containers total — a projection with low coverage is a floor, not an
+estimate of the whole box.
+
+**Observed** (`basis: observed`) — written once at least one fresh baseline
+exists; until then the sweep refreshes the declared projection and reports
+"observed pending baselines", the re-baselining analogue, never a pass:
+
+```
+memory_percent = 100 × (mem_total_kb − mem_available_kb) ÷ mem_total_kb
+cpu_percent    = min(100, 100 × loadavg1 ÷ cpu_threads)
+disk_percent   = max over fs:<mount> of 100 × used_kb ÷ total_kb
+```
+
+The memory and CPU readings are node-wide: they include the host, the
+container engine and the framework's own timers — honest drain, not just the
+sum of containers. The disk axis is the fullest local filesystem holding the
+podman store or a declared volume root (tmpfs excluded). Per-use-case
+attribution uses the same evidence order as the projection; the gap between
+Σ attribution and a node axis is **host and unattributed drain** — report
+it, never hide it.
+
+**The KPI.** `kpi_percent` = the max of the non-null axes, rounded to an
+integer; `binding_axis` names the winner, ties breaking memory > cpu > disk.
+An axis that could not be read is `null` and never enters the max. Catalog
+thresholds: **KPI ≥ 85 → DRIFT (warn); ≥ 95 → DRIFT (critical finding)**.
+Every finding states the numbers it was decided on — the KPI, the binding
+axis, the coverage — so the admin can check the judgement. An axis above
+100% is reported loudly but is **never a refusal**: limits are ceilings, not
+reservations, and overcommit is legitimate. The remedy for a genuinely full
+node is the admin's — a bigger box, fewer workloads, or tighter limits via
+`/modify-use-case`.
+
+**Verification.** Recompute one axis from the raw probe output (or, for the
+declared basis, from the docs and baselines) and confirm it equals the value
+about to be written. Re-read the written block: `kpi_percent` must equal the
+max of its own axes and `binding_axis` must name it. A KPI written from
+different numbers than the ones recorded beside it is worse than none.
+
+**Record.** `node.yaml:resource_drain` — that block and no other — with
+`evaluated: <now>`, in the same commit as the run's journal entry, whose
+subsection carries the KPI, the axes and the binding constraint (statistics
+only). The rendered unattended sweep computes the KPI from the probe keys
+and the `hardware` block in the node's working copy and logs the verdict
+with its numbers to the run log; the block write belongs to an agent-present
+run — nothing commits from the node without an agent.
+
+---
+
 ## Risk and cost classification
 
 Every finding carries both, and they are shown before the admin accepts
@@ -1245,6 +1345,7 @@ Maintenance posture for <node> — last sweep <date> (<N> days ago)
 | credentials-within-rotation-window| report | UNKNOWN | node unreachable; repo-only assessment | none    | none     |
 | resources-within-baseline         | report | DRIFT   | nextcloud-app mem-growth +9%/day       | none    | none     |
 | logs-within-baseline              | report | N/A     | matrix: baseline possible 2026-09-17   | none    | none     |
+| resource-drain-current            | report | OK      | KPI 62%, memory-bound; 3/5 containers bounded | none | none    |
 | node-hardening-holds              | report | DRIFT   | fail2ban inactive; profile says enabled | none   | none     |
 | access-reviewed                   | report | DRIFT   | 1 sudo rule NOPASSWD in sudoers.d/backup | none  | none     |
 | privileged-files-within-baseline  | report | OK      | 31 setuid/setgid, 0 world-writable new | none    | none     |
@@ -1383,6 +1484,12 @@ appends its run-log line (§ "Run log").
   `/var/lib/drydocc/telemetry/findings.state` and publishes only when that set
   changes. Because the thresholds are frozen, a re-based or newly established
   baseline makes the automation stale exactly as a manifest change does.
+
+  It computes the resource-drain KPI from the probe's capacity keys and the
+  `hardware` block in the node's working copy, and logs the verdict with the
+  numbers (§ "Resource drain"). The `resource_drain` block itself is written
+  only by an agent-present run — the unattended sweep reads the repo, never
+  commits to it.
 
   For every item whose verdict is DRIFT — or whose probe failed — the script
   writes a bounded **evidence tail** to

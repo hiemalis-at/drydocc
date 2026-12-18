@@ -21,6 +21,18 @@ identity:
   machine_id_hash: "sha256:EXAMPLEmachineIdHashGoesHere0123456789abcdef0123456789abcdef01"
   host_key_fingerprint: "SHA256:Kt4Ym9qeXAMPLEhostKeyFingerprintGoesHere012345678"
   first_seen: 2026-05-18
+hardware:
+  cpu:
+    model: "AMD EPYC 7443P 24-Core Processor"
+    cores: 2
+    threads: 4
+  memory_mb: 8192
+  swap_mb: 0
+  disks:
+    - device: vda
+      size_gb: 80
+      rotational: false
+  probed: 2026-05-18
 hostname: example-vps
 doccap_user: doccap
 ssh_fallback_port: 42022
@@ -50,6 +62,20 @@ remote_ide:
   vscode_server: compatible
   reason: ""
   probed: 2026-05-18
+resource_drain:
+  evaluated: 2026-09-12T04:31:00Z
+  basis: observed
+  kpi_percent: 62
+  binding_axis: memory
+  axes:
+    memory_percent: 62
+    cpu_percent: 41
+    disk_percent: 55
+  use_cases:
+    nextcloud:
+      memory_percent: 0
+      cpu_percent: 0
+      basis: unbounded            # no limits declared, no baseline yet — the gap to the axes is host and unattributed drain
 secrets:
   required_env:
     - name: DOCCAP_TS_KEY

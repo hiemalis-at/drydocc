@@ -35,6 +35,9 @@ metadata:
     seeded with the config surfaces the description implies.
   - Optionally `nodes/<self>/use-cases/<slug>.files/<vol>/` — configuration
     files the admin supplies, for a volume declared `source: files`.
+  - `nodes/<self>/node.yaml:resource_drain` — the declared drain projection
+    including the new doc (step 5c), when the node has a `hardware` block.
+    That block and no other.
 - **On-node side effects:** none directly — step 8 delegates every node write
   to `/apply-use-case`.
 - **Journal scope:** `use-case/<slug>`.
@@ -127,12 +130,28 @@ metadata:
    Skip the file entirely if step 3 surfaced no config surfaces and no
    expectation — the manifest is optional, and an empty one is noise.
 
+5c. **Project the node's resource drain.** Read
+    `nodes/<self>/node.yaml:hardware` and every non-retired use-case doc on
+    this node, including the one just written. Compute the declared
+    projection per `node-maintenance/references/maintenance-recipes.md`
+    § "Resource drain" — per slug, a fresh telemetry baseline's p95 where one
+    exists, else the declared `resources:` limits, else unbounded — and write
+    `node.yaml:resource_drain` with `basis: declared`. Report the projected
+    KPI, its binding axis and the limit coverage to the admin. **An axis
+    above 100% is a loud warning, never a refusal**: limits are ceilings, not
+    reservations, and overcommit is legitimate — the admin decides. With no
+    `hardware` block, report the estimate `n/a` ("no capacity recorded — run
+    `/bootstrap-node <self>`"), leave `resource_drain` absent, and continue.
+    This is repo math only — it touches no node state.
+
 6. **Journal the declaration** per the `conventions` skill's
    `references/journal.md` — scope `use-case/<slug>`, `outcome: success`,
-   recording the doc and siblings authored. Authoring is a state-changing
+   recording the doc and siblings authored and the projected drain KPI from
+   step 5c (statistics only). Authoring is a state-changing
    action, so it carries its own entry (invariant 2).
 
-7. **Commit** the doc, its siblings, and the journal entry with
+7. **Commit** the doc, its siblings, `node.yaml` (if step 5c wrote the
+   projection), and the journal entry with
    `status: planned` and `last_applied: null`. The use-case now exists as a
    declaration; nothing has been built on the node.
 

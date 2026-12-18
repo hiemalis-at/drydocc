@@ -1,6 +1,6 @@
 ---
 name: node-maintenance
-description: Assess and execute recurring maintenance on a node — container image currency, OS package updates, log growth, fact freshness, certificate expiry, intrusion-prevention review, tailnet health, backup coverage, credential rotation windows, per-container resource and log telemetry against a learned baseline, and a security audit (hardening drift, accounts and sudo, privileged files, scheduled jobs, exposed listeners, auth events, file integrity, build toolchains) against the node's own baseline. Derives the work from the node's own inventory of installed use-cases, backup strategies, and security stance rather than running a fixed task list, and holds every node in the fork to one posture. Optionally renders an assess-only timer for unattended sweeps and a one-shot telemetry sampler. Use for routine upkeep or an unattended sweep.
+description: Assess and execute recurring maintenance on a node — container image currency, OS package updates, log growth, fact freshness, certificate expiry, intrusion-prevention review, tailnet health, backup coverage, credential rotation windows, per-container resource and log telemetry against a learned baseline, a node resource-drain KPI against probed hardware capacity, and a security audit (hardening drift, accounts and sudo, privileged files, scheduled jobs, exposed listeners, auth events, file integrity, build toolchains) against the node's own baseline. Derives the work from the node's own inventory of installed use-cases, backup strategies, and security stance rather than running a fixed task list, and holds every node in the fork to one posture. Optionally renders an assess-only timer for unattended sweeps and a one-shot telemetry sampler. Use for routine upkeep or an unattended sweep.
 compatibility: Runs inside a drydocc fork; needs a shell and file edits.
 metadata:
   skillset: drydocc
@@ -45,14 +45,15 @@ the same day; that is the design, not a compromise.
   (merged, `conventions/references/maintenance-manifest.md`);
   `nodes/<self>/use-cases/*.md` and their `*.backup.yaml` / `*.secrets.yaml`
   siblings; `nodes/backup-targets.yaml` + the node layer;
-  `nodes/<self>/node.yaml`; the `telemetry:` block of each
+  `nodes/<self>/node.yaml` (including `hardware` and `resource_drain`); the
+  `telemetry:` block of each
   `nodes/<self>/use-cases/*.audit.yaml`; `nodes/notify.yaml` + the node layer,
   if present; the node's journal for the date of the last sweep;
   and every sibling node's `maintenance.yaml` — **only** that file, to report
   whether this node is the exception.
 - **Writes (in-repo):** `nodes/maintenance.yaml` (first-run walkthrough only);
-  `nodes/<self>/maintenance.yaml`; `nodes/<self>/node.yaml:system_facts` — that
-  block and no other; `telemetry.last_evaluated` and `telemetry.baseline` in
+  `nodes/<self>/maintenance.yaml`; `nodes/<self>/node.yaml:system_facts` and
+  `:resource_drain` — those blocks and no other; `telemetry.last_evaluated` and `telemetry.baseline` in
   `nodes/<self>/use-cases/<slug>.audit.yaml` — those two fields and nothing else
   in that file; the journal entry.
 - **On-node writes from the security audit:** only the file-integrity
@@ -151,6 +152,12 @@ the same day; that is the design, not a compromise.
    few samples yet is `n/a` with the date its baseline becomes possible, not a
    pass.
 
+   The drain item — `resource-drain-current` — computes the node's KPI per
+   `references/maintenance-recipes.md` § "Resource drain": observed from the
+   probe's capacity keys once at least one fresh baseline exists, else a
+   refreshed declared projection reported as "observed pending baselines".
+   With no `hardware` block it is `n/a`, naming `/bootstrap-node <node>`.
+
    The eight security-audit items follow `references/maintenance-recipes.md`
    § "Security audit". Each compares the live state with this node's own
    `security_baseline`, never with an expected count. A node with no baseline
@@ -236,7 +243,9 @@ the same day; that is the design, not a compromise.
     first run recorded it or an accepted re-base replaced it, including the
     new `integrity_db_hash` after an integrity re-base. Write back `node.yaml:system_facts` if
     § "Fact freshness" ran and found changed keys — that block only, and only
-    after the probe verified each value.
+    after the probe verified each value. Write `node.yaml:resource_drain` per
+    § "Resource drain" — that block only, and only after its Verification
+    step passed.
 
 11. **Journal** per `conventions/references/journal.md`, scope `maintenance`,
     one entry for the run. `## What was done` carries a sub-heading per posture
@@ -278,6 +287,7 @@ Maintenance posture for vps-fra-01 — last sweep 2026-08-14 (30 days ago)
 | credentials-within-rotation-window| off    | SKIPPED | disabled here: quarterly access audit  | —       | —        |
 | resources-within-baseline         | report | DRIFT   | nextcloud-app memory +9%/day, R² 0.93  | none    | none     |
 | logs-within-baseline              | report | OK      | 2 use-cases in baseline; 1 re-baselining | none  | none     |
+| resource-drain-current            | report | OK      | KPI 62%, memory-bound; 3/5 containers bounded | none | none    |
 | node-hardening-holds              | report | OK      | firewall, fail2ban, sshd, kernel hold  | none    | none     |
 | access-reviewed                   | report | OK      | root only at UID 0; 1 key holder       | none    | none     |
 | privileged-files-within-baseline  | report | OK      | 31 setuid/setgid, none new             | none    | none     |
@@ -312,6 +322,9 @@ Delegated — these are not this command's to fix:
 - **Write `node.yaml:hardening`.** It reports a discrepancy there and emits
   `/bootstrap-node <node>`; recording a corrected value without repairing it
   would make the profile claim a posture nobody restored.
+- **Write `node.yaml:hardware`.** Capacity is established at OS discovery and
+  re-checked by audit-&-repair; a sweep that recorded new capacity without
+  accounting for the change would hide a replaced box.
 - **Touch sibling nodes.** It reads their `maintenance.yaml` to answer "is this
   node the exception?" and nothing else — no probe, no connection, no write.
 - **Alert in real time.** Telemetry is sampled on an interval and judged at

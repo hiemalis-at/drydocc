@@ -95,6 +95,8 @@ posture:
     mode: report
   - id: logs-within-baseline
     mode: report
+  - id: resource-drain-current
+    mode: report
   - id: node-hardening-holds
     mode: report
   - id: access-reviewed

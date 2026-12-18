@@ -207,7 +207,7 @@ and `.agents/skills`, and you invoke them as `/<name>`.
 | | [`/audit-use-case`](skills/audit-use-case/SKILL.md) | Read-only drift report, declared against live, plus config a rebuild would lose |
 | Data protection | [`/backup-use-case`](skills/backup-use-case/SKILL.md) | Proposes and activates volume backups to an rsync or S3-compatible target |
 | | [`/restore-use-case`](skills/restore-use-case/SKILL.md) | Restores a sealed snapshot, as a scratch test or live; never deletes current data |
-| Operations | [`/node-maintenance`](skills/node-maintenance/SKILL.md) | Recurring upkeep derived from the node's own inventory, with per-container telemetry baselines and a security audit against the node's own baseline |
+| Operations | [`/node-maintenance`](skills/node-maintenance/SKILL.md) | Recurring upkeep derived from the node's own inventory, with per-container telemetry baselines, a node resource-drain KPI against probed capacity, and a security audit against the node's own baseline |
 | | [`/node-notify`](skills/node-notify/SKILL.md) | Optional ntfy push alerts: failed runs, anomalies, a node gone silent |
 | | [`/continue-last-command`](skills/continue-last-command/SKILL.md) | Resumes a run that paused for a secret, or that the agent itself dropped |
 | | [`/compact-journal`](skills/compact-journal/SKILL.md) | Audits a node's journal and compacts verbose entry bodies; frontmatter stays verbatim, originals stay in git history |

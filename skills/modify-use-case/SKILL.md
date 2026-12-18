@@ -34,7 +34,9 @@ metadata:
   mutation dropped. Creates the host directory of any newly declared volume;
   never deletes a dropped volume's data. Lowers the unprivileged port floor
   when a new host port needs it. Refreshes the audit manifest and invalidates
-  fingerprints the mutation supersedes.
+  fingerprints the mutation supersedes. Refreshes
+  `node.yaml:resource_drain` (the declared projection) when the mutation
+  changes containers or `resources:` — that block and no other.
 - **Journal scope:** `use-case/<slug>`.
 
 ## Procedure
@@ -211,12 +213,23 @@ metadata:
 
 13. **Update doc**: `last_applied`, `last_applied_commit`.
 
+13b. **Refresh the drain projection when demand changed.** If the mutation
+     added or dropped containers or changed any `resources:`, recompute the
+     declared projection per
+     `node-maintenance/references/maintenance-recipes.md` § "Resource drain"
+     over every non-retired doc and write `node.yaml:resource_drain`
+     (`basis: declared`), reporting the projected KPI, its binding axis and
+     the limit coverage. **An axis above 100% warns loudly, never refuses** —
+     limits are ceilings, not reservations. With no `hardware` block, report
+     the estimate `n/a` and leave the block as it is.
+
 14. **Journal** the change with the doc diff and the on-node diff
     included in `## What was done`. List every shell command run in
     `## Commands`.
 
 15. **Commit + push** doc + siblings (`<slug>.secrets.yaml`,
-    `<slug>.audit.yaml`) + node.yaml (if the firewall state changed) + journal. The commit
+    `<slug>.audit.yaml`) + node.yaml (if the firewall state or the drain
+    projection changed) + journal. The commit
     originates from the agent's working copy — the node's when `on_node`, the
     laptop's when `on_client`. After an `on_client` apply, remind the admin to
     `git pull` on the node's working copy (shared remote) to avoid divergence.
