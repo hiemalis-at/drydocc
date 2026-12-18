@@ -8,6 +8,34 @@ version is 0, a minor release may change conventions or the command surface.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-18
+
+### Commands
+
+- **A use-case's operations no longer touch a sibling's artifacts.** Every
+  read, diff, removal and verification now selects the exact file and
+  container names the use-case's document declares, instead of everything
+  matching the `<slug>-` prefix. On a node where one slug extends another
+  (`app` and `app-worker`), `/modify-use-case`'s diff no longer reports the
+  sibling's quadlets as `dropped`, `/remove-use-case` and the apply rollback
+  recipe delete only the retiring use-case's own files (`.build` units
+  included), `/audit-use-case` no longer offers to capture the sibling's
+  containers into the wrong document, and rebuild triage counts only the
+  use-case's own survivors. Sweeps for undeclared artifacts still use the
+  prefix to collect candidates, but drop anything another use-case on the
+  node declares.
+
+### Guidance and conventions
+
+- **Prefix-related slugs are refused.** Two non-retired slugs on a node must
+  not be prefix-related — one equals the other plus `-…` (`app` vs
+  `app-worker`): their `<slug>-<name>` artifacts cannot be told apart, and
+  two documents can even render the same file name. `/create-use-case`
+  refuses a conflicting slug, and `validate_use_case` reports an existing
+  pair; the remedy is to retire and re-create one use-case under a
+  non-conflicting slug. Until then, exact-name matching keeps reads and
+  removals on such a node safe.
+
 ## [0.7.2] - 2026-12-10
 
 ### Commands

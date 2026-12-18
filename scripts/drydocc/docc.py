@@ -134,8 +134,13 @@ def diff_quadlets(node: str, slug: str, surface: str, relabel: bool = False) -> 
 
     Args: surface — on_node or on_client; relabel — as render_quadlets.
     """
-    rendered = render.render_document(doc_path(node, slug), relabel)
-    on_disk = audit_probe.read_quadlets(slug, _connection(node, surface))
+    path = doc_path(node, slug)
+    rendered = render.render_document(path, relabel)
+    on_disk = audit_probe.read_quadlets(
+        slug, _connection(node, surface),
+        quadlet_names=sorted(rendered),
+        foreign_names=render.sibling_artifact_names(path),
+    )
     return {
         "files": render.diff_rendered(rendered, on_disk),
         "digest": render.digest(rendered),
@@ -162,11 +167,19 @@ def write_quadlets(node: str, slug: str, surface: str, digest: str, relabel: boo
             f"the render changed since it was confirmed (expected {digest}, now {now}): "
             "render and confirm again"
         )
+    foreign = set(render.sibling_artifact_names(doc_path(node, slug)))
     for name in rendered:
         if not is_quadlet_unit_name(slug, name):
             raise OpError(f"refusing to write {name!r}: not a <slug>-<name>.container/.network/.build file")
+        if name in foreign:
+            raise OpError(f"refusing to write {name!r}: declared by another use-case on this node")
     conn = _connection(node, surface)
-    classes = render.diff_rendered(rendered, audit_probe.read_quadlets(slug, conn))
+    classes = render.diff_rendered(
+        rendered,
+        audit_probe.read_quadlets(
+            slug, conn, quadlet_names=sorted(rendered), foreign_names=sorted(foreign)
+        ),
+    )
     by_class = lambda c: sorted(n for n, e in classes.items() if e["class"] == c)
     written = by_class("changed") + by_class("added")
     node_io.write_files({n: rendered[n] for n in written}, conn)

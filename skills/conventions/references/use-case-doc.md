@@ -2,7 +2,7 @@
 
 ## Path
 
-Use-case documents live at `nodes/<node>/use-cases/<slug>.md`, where `<slug>` is a kebab-case identifier (e.g., `nextcloud`, `monitoring-stack`).
+Use-case documents live at `nodes/<node>/use-cases/<slug>.md`, where `<slug>` is a kebab-case identifier (e.g., `nextcloud`, `monitoring-stack`). Two non-retired slugs on a node must not be prefix-related — one equals the other plus `-…` (`app` vs `app-worker`): their on-node `<slug>-<name>` artifacts could not be told apart. `podman-quadlets` § "Naming" states the ownership rule; `/create-use-case` refuses a conflicting slug, and `validate_use_case` reports an existing pair.
 
 ## Sibling-File Convention
 
@@ -14,7 +14,7 @@ To avoid a filesystem collision between a file named `<slug>.md` and a directory
 - **`<slug>.backup.yaml`** — backup manifest (entirely optional; see `backup-manifest.md`)
 - **`<slug>.files/<vol>/`** — a directory, present only for a volume that declares `source: files`: the configuration files that volume holds on the node, verbatim. No secret values and no templates. The sync rules are in `skills/podman-quadlets/SKILL.md` under `#### Files volumes`. Such a directory is also where a locally built image's Containerfile and build context live (`spec.images`, below).
 
-Quadlet files are rendered on apply from the doc's `spec:` block and live only on the node at `~/.config/containers/systemd/<slug>-*.{container,network,build}`. No `<slug>.quadlets/` directory exists in git.
+Quadlet files are rendered on apply from the doc's `spec:` block and live only on the node at `~/.config/containers/systemd/<slug>-<name>.{container,network,build}` — one per declared container, network and image. No `<slug>.quadlets/` directory exists in git.
 
 This convention keeps all artifacts of a use-case greppable by slug and avoids the dir-vs-file name collision.
 

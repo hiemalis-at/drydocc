@@ -28,7 +28,11 @@ copies drift, and they already have once. `audit_probe_run` fills its
 header from the doc and `node.yaml` (the firewall read-back is its
 `firewall_readback` argument), runs it, and parses the output. `$SLUG` is the
 use-case slug; `$CONTAINERS`, `$NETWORKS`, `$VOLUMES` are space-separated names read from the doc's
-frontmatter; `$MIGRATION_UNITS` are the doc's `## Migration` `units:` entries
+frontmatter; `$QUADLET_NAMES` the exact quadlet file names the doc declares and
+`$FOREIGN_NAMES` the artifact names every other non-retired use-case on the node
+declares — the probe's prefix sweeps drop foreign candidates, so a sibling
+use-case's files never surface as this slug's strays (`podman-quadlets`
+§ "Naming"); `$MIGRATION_UNITS` are the doc's `## Migration` `units:` entries
 (or its single `unit:`), `$LEGACY_OWNER` its `owner:` and `$LEGACY_NAMES` the
 legacy names its `containers:` pairs map to (the spec keys themselves when the
 line is absent). The three `FIREWALL_*` values come from
@@ -48,6 +52,8 @@ VOLUMES="<space-separated volume names>"
 FILES_VOLUMES="<space-separated names of the volumes that declare source: files; empty if none>"
 SHARED_MOUNTS="<space-separated <owner-slug>/<vol> values of every from: mount; empty if none>"
 JOBS="<space-separated spec.jobs names; empty if none>"
+QUADLET_NAMES="<space-separated exact quadlet file names this doc declares: <slug>-<name>.container/.network/.build per spec.containers/networks/images key>"
+FOREIGN_NAMES="<space-separated artifact names declared by the node's other non-retired use-cases — quadlet and job file names, podman container/network names; empty if none (podman-quadlets § Naming)>"
 MIGRATION_UNITS="<space-separated units: entries (a unit:, as one entry) from ## Migration; empty if none>"
 LEGACY_OWNER=<owner: from ## Migration; empty when absent or doccap>
 LEGACY_NAMES="<space-separated legacy container names, only when LEGACY_OWNER is set; the spec keys themselves when the containers: line is absent>"
@@ -105,7 +111,7 @@ can drop one. Each class maps to a finding:
 | Health | `container=` health field | `healthy`, or `none` (neither the image nor `spec` defines a healthcheck) | `unhealthy` while `status: active`; `none` while the container's `spec` declares a `healthcheck` | `starting` |
 | Units | `unit=` | `enabled` or `generated` (a quadlet's unit), + `active` (a `oneshot` container's unit: `inactive`, and never `failed` — its job reports its runs) | `disabled`, `inactive`, `failed`, or `NRestarts` above the crashloop threshold (default 5) | unit not found |
 | Quadlets | rendered vs `quadlet=` | byte-identical after trailing-whitespace normalisation | see above | render failed, or quadlet dir unreadable |
-| Networks | `network=` vs `networks:` | every declared network present | any absent, or an undeclared `<slug>-*` network exists | `podman network ls` non-zero |
+| Networks | `network=` vs `networks:` | every declared network present | any absent, or a `<slug>-*` network exists that no use-case on the node declares | `podman network ls` non-zero |
 | Volumes | `volume=` vs `spec.volumes.*`; `volns=` instead for an `owner: container:<uid>:<gid>` volume | dir exists, owner and mode match (defaults `doccap:doccap`, `0750`; a container-form owner as `<uid>:<gid>` on the `volns=` line) | absent, or owner/mode differ | `stat` denied; `volns=…|unknown` for a container-form owner |
 | Ports | `port=` + `firewall=` vs `ports:`, each container's published host ports, and each host-network container's `listens:` | every single port in `ports:`, every published host port (on its bind address, if one is given) and every `listens:` single port listening — a range is never listening-checked; and — where a rule can be attributed at all — a `firewall=` line matching each `ports:` entry, a range by one rule covering it in the tool's range form | a single port declared in any of the three places but not listening; a published port listening on an address other than the declared bind address (a loopback publish answering on every address); a tagged rule with no matching `ports:` entry; `firewall=none-tagged` while ports are declared | `firewall=untaggable` (rules on this node cannot carry the slug: `tool: none` or `tag_mechanism: none`); `firewall=no-probe` (tool known, no verified read-back in § "Observed dialects"); `firewall=unreadable` (`sudo -n` denied, or the read-back command failed); or `ss` non-zero |
 | Files | `filehash=` vs the sha256 list of `<slug>.files/<vol>/` in the fork at `HEAD`, and at `last_applied_commit` | node list equals `HEAD`'s | **doc-ahead**: node equals `last_applied_commit`'s but not `HEAD`'s (git changed, never synced — `/modify-use-case`); **node-ahead**: node differs from `last_applied_commit`'s (edited on the node — recovery `lost on rebuild`); `absent` or `empty` while git holds files | `unreadable` |
@@ -289,10 +295,10 @@ Entries matching `ignore[]` are dropped before comparison.
 
 | Probe | Finding | Recovery |
 |---|---|---|
-| On-disk `<slug>-*` quadlet the renderer does not produce | hand-added unit | `not rebuildable` |
+| On-disk `<slug>-*` quadlet the renderer does not produce and no other use-case declares | hand-added unit | `not rebuildable` |
 | `firewall=` rule tagged `<slug>` with no matching `ports:` entry | manually opened port | `not rebuildable` |
 | `envkey=` name absent from `<slug>.secrets.yaml:keys[]` | undeclared secret | `not rebuildable` |
-| `seen_container=` matching `<slug>-*` but not declared | container outside the declaration | `not rebuildable` |
+| `seen_container=` matching `<slug>-*` but declared by no use-case on the node | container outside the declaration | `not rebuildable` |
 
 ---
 
@@ -357,10 +363,13 @@ entirely under `--report-only`.
     `/modify-use-case` run then has nothing to sync
   - an undeclared env key → append to `<slug>.secrets.yaml:keys[]` with
     `purpose: "adopted by audit; verify"` and `rotates: never`
-  - an undeclared `<slug>-*` container or network → reverse-map into `spec:`
+  - an undeclared `<slug>-*` container or network that no other use-case
+    declares → reverse-map into `spec:`
     using `onboard-node/references/onboard-recipes.md` § "Spec
     reverse-engineering rules", then add to the matching top-level list so the
-    list ⇔ `spec` equality invariant holds
+    list ⇔ `spec` equality invariant holds. Never promote an artifact another
+    use-case declares — it is not this doc's to capture (`podman-quadlets`
+    § "Naming").
   - a hand-edited quadlet value that `spec:` can express → write the value into
     `spec:`
 

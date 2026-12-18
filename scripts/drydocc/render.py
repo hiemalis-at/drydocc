@@ -599,6 +599,32 @@ def owner_specs(path: str | Path) -> dict[str, dict]:
     return out
 
 
+def sibling_artifact_names(path: str | Path) -> list[str]:
+    """Every artifact name a sibling use-case declares — the foreign set.
+
+    Quadlet filenames, job script/unit filenames and podman container/network
+    names, from every parseable sibling document next to ``path``
+    (``owner_specs``). A prefix sweep for undeclared artifacts drops any
+    candidate in this set: it belongs to the sibling that declares it, never
+    to the slug whose prefix merely matches it.
+    """
+    out: set[str] = set()
+    for slug, spec in owner_specs(path).items():
+        for name in (spec.get("containers") or {}):
+            out.add(f"{slug}-{name}")
+            out.add(f"{slug}-{name}.container")
+        for name in (spec.get("networks") or {}):
+            out.add(f"{slug}-{name}")
+            out.add(f"{slug}-{name}.network")
+        for name in (spec.get("images") or {}):
+            out.add(f"{slug}-{name}.build")
+        for name in (spec.get("jobs") or {}):
+            out.add(f"job-{slug}-{name}.sh")
+            out.add(f"drydocc-job-{slug}-{name}.service")
+            out.add(f"drydocc-job-{slug}-{name}.timer")
+    return sorted(out)
+
+
 def _context_dirs(path: Path, slug: str, spec: dict) -> dict[str, Path]:
     """Each image's build context in the fork: ``<doc dir>/<slug>.files/<context>/``."""
     base = Path(path).parent / f"{slug}.files"
@@ -638,6 +664,20 @@ def validate_document(path: str | Path) -> list[str]:
     spec = fm.get("spec") or {}
     if not isinstance(spec, dict):
         return [f"INVALID: frontmatter spec: is not a mapping"]
+    # Two slugs where one is the other plus `-…` render indistinguishable
+    # <slug>-<name> artifacts (and can even render the same file name).
+    # Every sibling counts by its file stem — a doc that will not parse
+    # still owns its slug.
+    for sib in sorted(p.parent.glob("*.md")):
+        other = sib.stem
+        if sib.name == p.name or other == slug:
+            continue
+        if slug.startswith(other + "-") or other.startswith(slug + "-"):
+            findings.append(
+                f"{slug}: slug is prefix-related to sibling use-case {other} — "
+                f"their <slug>-<name> artifacts cannot be told apart; retire and "
+                f"re-create one under a non-conflicting slug"
+            )
     pairs = [("containers", "containers"), ("networks", "networks"), ("volumes", "volumes")]
     if "images" in fm or spec.get("images"):
         pairs.append(("images", "images"))

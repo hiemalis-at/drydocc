@@ -65,7 +65,11 @@ metadata:
    must not already exist. Refuse if the file is present (suggest
    `/modify-use-case` instead). Refuse `backup` and `ssh`, the node-level
    KeePass lookup scopes (`conventions` → `references/secrets.md` § "URL
-   convention").
+   convention"). Refuse a slug that is prefix-related to an existing
+   non-retired slug on this node — one equals the other plus `-…` (`app` vs
+   `app-worker`): their `<slug>-<name>` artifacts could not be told apart
+   (`podman-quadlets` § "Naming"). Name the conflicting slug and suggest a
+   non-conflicting name.
 
 3. **Parse the description.** Pull out:
    - Likely container names (e.g., "nextcloud + postgres" → `nextcloud-app`,
@@ -96,7 +100,7 @@ metadata:
    - `## Runbook` — placeholder bullets for bring-up, common ops, known
      issues; admin will fill these in as they operate.
    - `## Quadlets` — single line: *"Generated on apply from frontmatter
-     `spec:`. See on-node `~/.config/containers/systemd/<slug>-*.{container,network}`."*
+     `spec:`. See on-node `~/.config/containers/systemd/<slug>-<name>.{container,network,build}`."*
 
 5. **If secrets are needed**, write `<slug>.secrets.yaml` with the
    relevant keys (`postgres password`, `admin password`, etc.) per the

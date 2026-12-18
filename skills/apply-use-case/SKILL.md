@@ -32,7 +32,8 @@ metadata:
   - Host directories under `/var/lib/drydocc/volumes/<slug>/<vol>/` — empty on
     a rebuild run.
   - The secrets env file at the manifest's `target_path`.
-  - Quadlets at `~/.config/containers/systemd/<slug>-*.{container,network}`.
+  - Quadlets at `~/.config/containers/systemd/<slug>-<name>.{container,network,build}`
+    — one per declared container, network and image.
   - Firewall rules (node's `system_facts.firewall.tool`) per `ports:` entry.
   - The unprivileged port floor, lowered and persisted under
     `/etc/sysctl.d/` only when a declared host port is below it.
@@ -117,10 +118,13 @@ from scratch.
    normalise it to `<slug>-<name>`: that is the `ContainerName` this
    framework's own quadlets render (`podman-quadlets` § "Render from spec"),
    so on a first apply nothing carries it yet, and normalising would classify
-   every adoption as greenfield. A `<slug>-<name>` hit in doccap's podman
-   means quadlets from an earlier apply are already on the box, not a legacy
-   object. Step 8's `name=<slug>-` filter reads the framework form
-   deliberately — by then this command has rendered those quadlets itself.
+   every adoption as greenfield. A hit on one of this doc's exact declared
+   `<slug>-<container>` names in doccap's podman means quadlets from an earlier
+   apply are already on the box, not a legacy object — a name that merely
+   matches the slug prefix may belong to a sibling use-case
+   (`podman-quadlets` § "Naming"). Step 8's per-container exact filters read
+   the framework form deliberately — by then this command has rendered those
+   quadlets itself.
 
    A matching row is a **legacy container** of one of two kinds:
    - **unmanaged** — its unit label is empty (started by hand or by a compose
@@ -158,16 +162,43 @@ from scratch.
 
    ```bash
    SLUG=<slug>
+   # The exact quadlet file names this doc declares, and every artifact name
+   # another non-retired use-case on the node declares — quadlet and job file
+   # names, podman container/network names (podman-quadlets § "Naming").
+   # Fill both from the node's use-cases/ documents.
+   QUADLET_NAMES="<space-separated <slug>-<name>.<kind> for every declared container, network, image>"
+   FOREIGN_NAMES="<space-separated artifact names declared by the node's other use-cases; empty if none>"
 
-   # 1. No quadlets — an unmatched glob yields the literal pattern, which -f rejects
-   for f in ~/.config/containers/systemd/"$SLUG"-*.container \
-            ~/.config/containers/systemd/"$SLUG"-*.network; do
+   dd_foreign() {
+     for x in $FOREIGN_NAMES; do [ "$1" = "$x" ] && return 0; done
+     return 1
+   }
+
+   # 1. No quadlets — the exact declared names, then a prefix sweep for
+   # undeclared survivors minus foreign names. An unmatched glob yields the
+   # literal pattern, which -f rejects.
+   for n in $QUADLET_NAMES; do
+     f=~/.config/containers/systemd/"$n"
      [ -f "$f" ] && echo "quadlet=$f"
    done
+   for f in ~/.config/containers/systemd/"$SLUG"-*.container \
+            ~/.config/containers/systemd/"$SLUG"-*.network \
+            ~/.config/containers/systemd/"$SLUG"-*.build; do
+     [ -f "$f" ] || continue
+     b=${f##*/}
+     case " $QUADLET_NAMES " in *" $b "*) continue ;; esac
+     dd_foreign "$b" || echo "quadlet=$f"
+   done
 
-   # 2. No containers — anchored + --all: a *stopped* <slug>-app is not absence
+   # 2. No containers — anchored + --all: a *stopped* container is not absence.
+   # Each declared container by exact name, then a prefix sweep for undeclared
+   # survivors minus foreign names.
+   for c in <space-separated spec.containers names>; do
+     podman ps --all --filter "name=^$SLUG-$c$" --format '{{.Names}}' 2>/dev/null \
+       | sed 's/^/seen_container=/'
+   done
    podman ps --all --filter "name=^$SLUG-" --format '{{.Names}}' 2>/dev/null \
-     | sed 's/^/seen_container=/'
+     | while IFS= read -r n; do dd_foreign "$n" || echo "seen_container=$n"; done
 
    # 3. No declared volumes — path is derived, never declared on the volume itself.
    # Split existence from readability: unlike audit-use-case's drift-only probe,
@@ -484,7 +515,10 @@ from scratch.
      `podman-quadlets` § "Jobs". Show the rendered script in the same
      `confirm-render` confirmation as the quadlets.
 
-8. **Verify.** `podman ps --filter name=<slug>- --format json`; assert every
+8. **Verify.** For each declared container, `podman ps --filter
+   name=^<slug>-<container>$ --format json` — exact and anchored, never a
+   bare `name=<slug>-` prefix filter, which would count a sibling use-case's
+   containers (`podman-quadlets` § "Naming"); assert every
    declared container except the `oneshot` ones is `Up`. Then start each job
    once by hand (`systemctl --user start drydocc-job-<slug>-<name>.service`)
    and assert its run log ends in `rc=0`. A job that fails now would fail
@@ -554,8 +588,10 @@ whenever step 8 fails on an adoption run:
 
 ```bash
 # stop what was just started, and keep it from returning at the next boot
-systemctl --user stop <slug>-<container>.service
-rm -f ~/.config/containers/systemd/<slug>-*.container ~/.config/containers/systemd/<slug>-*.network
+systemctl --user stop <slug>-<container>.service   # each container this run started
+# each quadlet file this run wrote — exact names, never a <slug>-* glob:
+# a sibling use-case may own prefix-matching files (podman-quadlets § "Naming")
+rm -f ~/.config/containers/systemd/<slug>-<name>.<kind>
 systemctl --user daemon-reload
 # restore an unmanaged legacy container (as its owner)
 podman rename <name>-preadopt <name>

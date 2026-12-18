@@ -172,13 +172,36 @@ echo "user_manager=$(systemctl --user is-system-running 2>/dev/null || echo unkn
 echo "rootless=$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null || echo unknown)"
 
 for SLUG in <space-separated recoverable slugs>; do
+  # The exact quadlet file names $SLUG declares, and the artifact names the
+  # node's OTHER use-cases declare (podman-quadlets § "Naming") — fill both
+  # from the use-cases/ documents, so a sibling's survivors are never counted
+  # as this slug's.
+  QUADLET_NAMES="<space-separated <slug>-<name>.<kind> declared by $SLUG>"
+  FOREIGN_NAMES="<space-separated artifact names declared by the other use-cases; empty if none>"
+  dd_foreign() {
+    for x in $FOREIGN_NAMES; do [ "$1" = "$x" ] && return 0; done
+    return 1
+  }
   n=0
-  for f in ~/.config/containers/systemd/"$SLUG"-*.container ~/.config/containers/systemd/"$SLUG"-*.network; do
-    [ -f "$f" ] && n=$((n+1))
+  for q in $QUADLET_NAMES; do
+    [ -f ~/.config/containers/systemd/"$q" ] && n=$((n+1))
+  done
+  for f in ~/.config/containers/systemd/"$SLUG"-*.container ~/.config/containers/systemd/"$SLUG"-*.network ~/.config/containers/systemd/"$SLUG"-*.build; do
+    [ -f "$f" ] || continue
+    b=${f##*/}
+    case " $QUADLET_NAMES " in *" $b "*) continue ;; esac
+    dd_foreign "$b" && continue
+    n=$((n+1))
   done
   echo "quadlets=$SLUG|$n"
-  podman ps --all --filter "name=^$SLUG-" --format "container=$SLUG|{{.Names}}|{{.State}}" 2>/dev/null \
-    || echo "container=$SLUG|unknown"
+  if rows=$(podman ps --all --filter "name=^$SLUG-" --format '{{.Names}}|{{.State}}' 2>/dev/null); then
+    printf '%s\n' "$rows" | while IFS= read -r row; do
+      [ -n "$row" ] || continue
+      dd_foreign "${row%%|*}" || echo "container=$SLUG|$row"
+    done
+  else
+    echo "container=$SLUG|unknown"
+  fi
 
   for VOL in <space-separated volumes declared by $SLUG>; do
     D="/var/lib/drydocc/volumes/$SLUG/$VOL"

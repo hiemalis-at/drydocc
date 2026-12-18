@@ -38,6 +38,27 @@ ownership obvious in `ls`.
 Names listed in the use-case doc frontmatter (`containers:`, `networks:`,
 `volumes:`) MUST match these patterns.
 
+**Ownership is the exact declared name, never the slug prefix.** A use-case
+owns exactly the artifacts its doc declares: one quadlet per `spec.containers`,
+`spec.networks` and `spec.images` key, one script/service/timer per `spec.jobs`
+key (§ "Jobs"), and the podman container/network names above. The prefix makes
+ownership obvious in `ls`, but it is not a selector: when one slug is another
+plus `-…` (`app` and `app-worker`), the shorter slug's prefix also matches the
+longer one's files — and `<slug>-<name>` is not even injective: slug `app`
+with container `worker-db` and slug `app-worker` with container `db` both
+render `app-worker-db.container`. Therefore:
+
+- Every read or removal enumerates the exact names from the doc — never a
+  `<slug>-*` glob or a bare `name=^<slug>-` filter as an ownership selector.
+- A sweep for *undeclared* artifacts (audit findings, the rebuild-absence
+  probe, rebuild triage) may collect `<slug>-*` candidates, but drops every
+  candidate another non-retired use-case on the node declares — quadlet and
+  job file names, podman container and network names alike.
+- Two non-retired slugs on a node MUST NOT be prefix-related (one equals the
+  other plus `-…`). `validate_use_case` reports it, `/create-use-case` refuses
+  it; the remedy is to retire and re-create one under a non-conflicting slug.
+  This also makes a rendered-name collision between two docs impossible.
+
 ## Lingering
 
 After `/bootstrap-node`, `loginctl enable-linger doccap` is run so the
@@ -715,7 +736,8 @@ refuses anything outside `nodes/<node>/`. A node-touching one also takes the
 bound surface. `render_quadlets` and `diff_quadlets` return a `digest` of
 the render; `write_quadlets` requires the digest of the render the admin
 confirmed and refuses if the render changed since, so what lands on the node
-is what was approved. Every comparison ignores trailing newlines: a file
+is what was approved. It also refuses a file another use-case on the node
+declares (§ "Naming"). Every comparison ignores trailing newlines: a file
 written with an extra final newline is not a change. A failure comes back
 as an error carrying its message. An
 operation that renders or probes returns a `replay` line: the `drydo.py`

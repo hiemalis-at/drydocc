@@ -193,7 +193,10 @@ metadata:
       needed even for a directory mount: most services read their
       configuration only at start.
 
-11. **Verify** with `podman ps --filter name=<slug>-`; capture
+11. **Verify** with `podman ps --filter name=^<slug>-<container>$` per
+    declared container — exact and anchored, never a bare `name=<slug>-`
+    prefix filter, which would count a sibling use-case's containers
+    (`podman-quadlets` § "Naming"); capture
     `journalctl --user -u <unit> -n 50` for any unit not `Up`. Mark
     `outcome: partial` on failure.
 

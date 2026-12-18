@@ -127,7 +127,10 @@ metadata:
 7. **Bring back up:**
    1. Start units in topological `depends_on` order.
    2. Run every `hooks.post_restore[]` entry (`podman exec`).
-   3. Verify: `podman ps --filter name=<slug>- --format json` — every
+   3. Verify: `podman ps --filter name=^<slug>-<container>$ --format json`
+      per declared container — exact and anchored, never a bare
+      `name=<slug>-` prefix filter, which would count a sibling use-case's
+      containers (`podman-quadlets` § "Naming") — every
       declared container `Up`; if `<slug>.audit.yaml` exists, also run its
       `expectations[]` probes (same read-only probes `/audit-use-case` §
       "Tier 1" runs).

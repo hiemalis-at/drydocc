@@ -53,8 +53,11 @@ metadata:
 
 2. **Confirm with the admin** `[decision: remove-use-case.confirm]`. Spell
    out:
-   - Which units will be stopped and removed (`<slug>-*.service`), and every
-     job's timer, service and script (`drydocc-job-<slug>-*`), each torn down
+   - Which units will be stopped and removed — each declared container's
+     `<slug>-<container>.service` and each declared network's
+     `<slug>-<network>-network.service`, enumerated from the doc, never a
+     `<slug>-*` glob — and every declared job's timer, service and script
+     (`drydocc-job-<slug>-<job>.*`, `job-<slug>-<job>.sh`), each torn down
      per `podman-quadlets` § "Jobs", alarm disarm included.
    - That on-node quadlets and firewall rules will be removed.
    - If `<slug>.backup.yaml` exists: the backup timer will be disabled and
@@ -78,10 +81,17 @@ metadata:
    files in step 4 is what keeps them from starting at the next boot
    (`podman-quadlets` § "Reload procedure").
 
-4. **Remove on-node quadlets and reload:**
+4. **Remove on-node quadlets and reload.** Remove exactly the files the doc
+   declares — one per `spec.containers`, `spec.networks` and `spec.images`
+   key (`podman-quadlets` § "Naming"). Never a `<slug>-*` glob: a sibling
+   use-case whose slug extends this one (`app` vs `app-worker`) owns files
+   the glob would delete, and the outage would surface only at its next
+   reboot.
 
    ```bash
-   rm -f ~/.config/containers/systemd/<slug>-*.container ~/.config/containers/systemd/<slug>-*.network
+   rm -f ~/.config/containers/systemd/<slug>-<name>.container   # each declared container
+   rm -f ~/.config/containers/systemd/<slug>-<name>.network     # each declared network
+   rm -f ~/.config/containers/systemd/<slug>-<name>.build       # each declared image
    systemctl --user daemon-reload
    ```
 

@@ -42,6 +42,8 @@ class ProbeInputs:
     files_volumes: list[str] = field(default_factory=list)
     shared_mounts: list[str] = field(default_factory=list)
     jobs: list[str] = field(default_factory=list)
+    quadlet_names: list[str] = field(default_factory=list)
+    foreign_names: list[str] = field(default_factory=list)
     migration_units: list[str] = field(default_factory=list)
     legacy_owner: str = ""
     legacy_names: list[str] = field(default_factory=list)
@@ -58,6 +60,8 @@ class ProbeInputs:
             "FILES_VOLUMES": " ".join(self.files_volumes),
             "SHARED_MOUNTS": " ".join(self.shared_mounts),
             "JOBS": " ".join(self.jobs),
+            "QUADLET_NAMES": " ".join(self.quadlet_names),
+            "FOREIGN_NAMES": " ".join(self.foreign_names),
             "MIGRATION_UNITS": " ".join(self.migration_units),
             "LEGACY_OWNER": self.legacy_owner,
             "LEGACY_NAMES": " ".join(self.legacy_names),
@@ -66,6 +70,15 @@ class ProbeInputs:
             "FIREWALL_READBACK": self.firewall_readback,
         }
 
+
+# Ownership helper, shared by the full probe and read_quadlets: a name another
+# use-case on the node declares is never this slug's, however the prefix matches.
+_DD_FOREIGN = r"""
+dd_foreign() {
+  for x in $FOREIGN_NAMES; do [ "$1" = "$x" ] && return 0; done
+  return 1
+}
+"""
 
 _PROBE_HEAD = r"""#!/bin/sh
 # drydocc audit probe — read-only, emits <key>=<value> lines.
@@ -84,8 +97,9 @@ LEGACY_NAMES="__LEGACY_NAMES__"
 FIREWALL_TOOL='__FIREWALL_TOOL__'
 FIREWALL_TAG_MECHANISM='__FIREWALL_TAG_MECHANISM__'
 FIREWALL_READBACK='__FIREWALL_READBACK__'
-
-
+QUADLET_NAMES='__QUADLET_NAMES__'
+FOREIGN_NAMES='__FOREIGN_NAMES__'
+""" + _DD_FOREIGN + r"""
 # Containers — presence, state, image, digest, health
 for c in $CONTAINERS; do
   podman inspect "$SLUG-$c" --format \
@@ -93,9 +107,10 @@ for c in $CONTAINERS; do
     2>/dev/null || echo "container=$SLUG-$c|absent|||"
 done
 
-# Any container matching the slug prefix that we did NOT ask about
+# Any container matching the slug prefix that we did NOT ask about — minus
+# the names another use-case declares: those are not this slug's strays
 podman ps --all --filter "name=^$SLUG-" --format '{{.Names}}' 2>/dev/null \
-  | sed 's/^/seen_container=/'
+  | while IFS= read -r n; do dd_foreign "$n" || echo "seen_container=$n"; done
 
 # Image digests — catches a manual pull that moved a pinned tag
 for c in $CONTAINERS; do
@@ -117,7 +132,8 @@ for n in $NETWORKS; do
 done
 
 # Networks
-podman network ls --filter "name=^$SLUG-" --format 'network={{.Name}}' 2>/dev/null
+podman network ls --filter "name=^$SLUG-" --format '{{.Name}}' 2>/dev/null \
+  | while IFS= read -r n; do dd_foreign "$n" || echo "network=$n"; done
 
 # Volumes — bind directories, NOT `podman volume ls` (no .volume units are emitted).
 # volns= is the same directory as doccap's containers see it, for owner: container:<uid>:<gid>
@@ -203,9 +219,10 @@ fi
 # Quadlets — full text, for the render comparison. Shared with read_quadlets.
 # A file without a final newline gets one, so the closing marker always
 # starts its own line and never swallows the rest of the output.
-QUADLET_DUMP = r"""for f in ~/.config/containers/systemd/"$SLUG"-*.container \
-         ~/.config/containers/systemd/"$SLUG"-*.network \
-         ~/.config/containers/systemd/"$SLUG"-*.build; do
+QUADLET_DUMP = r"""# Exact declared names first — a quadlet this use-case declares is its own
+# even when a longer sibling slug prefix-matches the file name.
+for n in $QUADLET_NAMES; do
+  f=~/.config/containers/systemd/"$n"
   if [ -f "$f" ]; then
     echo "quadlet=$f"
     echo "---8<---"
@@ -213,19 +230,50 @@ QUADLET_DUMP = r"""for f in ~/.config/containers/systemd/"$SLUG"-*.container \
     echo "--->8---"
   fi
 done
+# Then the prefix sweep for undeclared files: skip what was dumped exactly
+# and what another use-case declares.
+for f in ~/.config/containers/systemd/"$SLUG"-*.container \
+         ~/.config/containers/systemd/"$SLUG"-*.network \
+         ~/.config/containers/systemd/"$SLUG"-*.build; do
+  [ -f "$f" ] || continue
+  b=${f##*/}
+  case " $QUADLET_NAMES " in *" $b "*) continue ;; esac
+  dd_foreign "$b" && continue
+  echo "quadlet=$f"
+  echo "---8<---"
+  cat "$f"; [ -z "$(tail -c 1 "$f")" ] || echo
+  echo "--->8---"
+done
 """
 
 _PROBE_TAIL = r"""
-# Jobs — rendered files (same comparison as quadlets), timer state, last run
+# Jobs — exact declared files first (same comparison as quadlets), then the
+# prefix sweep minus foreign names; timer state, last run
+JOB_NAMES=""
+for j in $JOBS; do
+  JOB_NAMES="$JOB_NAMES job-$SLUG-$j.sh drydocc-job-$SLUG-$j.service drydocc-job-$SLUG-$j.timer"
+  for f in ~/.config/drydocc/job-"$SLUG"-"$j".sh \
+           ~/.config/systemd/user/drydocc-job-"$SLUG"-"$j".service \
+           ~/.config/systemd/user/drydocc-job-"$SLUG"-"$j".timer; do
+    if [ -f "$f" ]; then
+      echo "jobfile=$f"
+      echo "---8<---"
+      cat "$f"; [ -z "$(tail -c 1 "$f")" ] || echo
+      echo "--->8---"
+    fi
+  done
+done
 for f in ~/.config/drydocc/job-"$SLUG"-*.sh \
          ~/.config/systemd/user/drydocc-job-"$SLUG"-*.service \
          ~/.config/systemd/user/drydocc-job-"$SLUG"-*.timer; do
-  if [ -f "$f" ]; then
-    echo "jobfile=$f"
-    echo "---8<---"
-    cat "$f"; [ -z "$(tail -c 1 "$f")" ] || echo
-    echo "--->8---"
-  fi
+  [ -f "$f" ] || continue
+  b=${f##*/}
+  case " $JOB_NAMES " in *" $b "*) continue ;; esac
+  dd_foreign "$b" && continue
+  echo "jobfile=$f"
+  echo "---8<---"
+  cat "$f"; [ -z "$(tail -c 1 "$f")" ] || echo
+  echo "--->8---"
 done
 for j in $JOBS; do
   systemctl --user show "drydocc-job-$SLUG-$j.timer" \
@@ -347,10 +395,22 @@ def run(inputs: ProbeInputs, conn: Connection | None = None) -> dict:
     return {"rc": proc.returncode, "inventory": parse_probe(proc.stdout), "stderr": proc.stderr}
 
 
-def read_quadlets(slug: str, conn: Connection | None = None) -> dict[str, str]:
-    """The node's current ``<slug>-*.{container,network,build}`` quadlets, as
-    ``{filename: text}`` — the probe's own quadlet section, run alone."""
-    script = f"SLUG={shquote(slug)}\n" + QUADLET_DUMP
+def read_quadlets(slug: str, conn: Connection | None = None,
+                  quadlet_names=(), foreign_names=()) -> dict[str, str]:
+    """The node's quadlets for this use-case, as ``{filename: text}`` — the
+    probe's own quadlet section, run alone.
+
+    ``quadlet_names`` are the exact file names the document declares, dumped
+    unconditionally; the prefix sweep then collects undeclared candidates,
+    skipping the exact names and ``foreign_names`` (artifacts another
+    use-case on the node declares). With both empty the sweep alone runs.
+    """
+    script = (
+        f"SLUG={shquote(slug)}\n"
+        f"QUADLET_NAMES={shquote(' '.join(quadlet_names))}\n"
+        f"FOREIGN_NAMES={shquote(' '.join(foreign_names))}\n"
+        + _DD_FOREIGN + QUADLET_DUMP
+    )
     quadlets = parse_probe(run_script(script, conn).stdout)["quadlets"]
     return {Path(path).name: text for path, text in quadlets.items()}
 
@@ -408,6 +468,12 @@ def probe_inputs_from_doc(
         # its own name.
         legacy_names = list(containers)
     fw = ((node_yaml or {}).get("system_facts") or {}).get("firewall") or {}
+    from . import render
+    quadlet_names = (
+        [f"{slug}-{c}.container" for c in containers]
+        + [f"{slug}-{n}.network" for n in networks]
+        + [f"{slug}-{i}.build" for i in (spec.get("images") or {})]
+    )
     return ProbeInputs(
         slug=slug,
         containers=list(containers),
@@ -416,6 +482,8 @@ def probe_inputs_from_doc(
         files_volumes=files_volumes,
         shared_mounts=shared_mounts,
         jobs=jobs,
+        quadlet_names=quadlet_names,
+        foreign_names=render.sibling_artifact_names(p),
         migration_units=mig["migration_units"],
         legacy_owner=legacy_owner,
         legacy_names=legacy_names,

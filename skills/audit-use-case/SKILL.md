@@ -129,10 +129,12 @@ repo-only write authority are in the `conventions` skill's
      baseline** — `<slug>.md:last_applied_commit` newer than the manifest's
      `last_audited_commit` — is silently re-baselined; the use-case was
      re-applied since, so a digest change proves nothing.
-   - Unrendered `<slug>-*` quadlets, firewall rules tagged `<slug>` (per
-     `system_facts.firewall.tool`; tagging idiom in the recipes) with no
-     matching `ports:` entry, env key names absent from the secrets manifest, and
-     `<slug>-*` containers outside the declaration. If
+   - Unrendered `<slug>-*` quadlets and `<slug>-*` containers outside the
+     declaration — in both cases excluding artifacts another use-case on the
+     node declares (`podman-quadlets` § "Naming") — firewall rules tagged
+     `<slug>` (per `system_facts.firewall.tool`; tagging idiom in the recipes)
+     with no matching `ports:` entry, and env key names absent from the
+     secrets manifest. If
      `system_facts.firewall.tag_mechanism` is `none`, undeclared firewall rules
      cannot be detected and will not appear in the audit.
 
