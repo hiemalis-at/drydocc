@@ -96,19 +96,26 @@ fi
 # sshd config (effective, not just a drop-in dir). ssh.effective_config_cmd
 # may legally be null — a server that cannot dump its own effective config —
 # so only run it when the agent has one to substitute; never assume one
-# particular server's dump command exists.
+# particular server's dump command exists. Keyword case in the dump varies by
+# server release, so keyword matching is case-insensitive — see
+# bootstrap-node/references/hardening-recipes.md § "SSH lockdown ordering (dual-port transitional)".
+# Any key the dump did not yield is emitted as unknown: a failed or partial
+# dump surfaces as unknown, never as silence.
 if [ -n "$SSHD_EFFECTIVE_CONFIG_CMD" ]; then
-  sudo -n sh -c "$SSHD_EFFECTIVE_CONFIG_CMD" 2>/dev/null | awk '
-    $1=="permitrootlogin"       {print "sshd_root="$2}
-    $1=="passwordauthentication"{print "sshd_passauth="$2}
-    $1=="kbdinteractiveauthentication" || $1=="challengeresponseauthentication" \
+  SSHD_FACTS="$(sudo -n sh -c "$SSHD_EFFECTIVE_CONFIG_CMD" 2>/dev/null | awk '
+    tolower($1)=="permitrootlogin"        {print "sshd_root="$2}
+    tolower($1)=="passwordauthentication" {print "sshd_passauth="$2}
+    tolower($1)=="kbdinteractiveauthentication" || tolower($1)=="challengeresponseauthentication" \
                                  {print "sshd_kbdint="$2}
-    $1=="permitemptypasswords"  {print "sshd_emptypw="$2}
-    $1=="pubkeyauthentication"  {print "sshd_pubkey="$2}
-    $1=="x11forwarding"         {print "sshd_x11="$2}
-    $1=="clientaliveinterval"   {print "sshd_alive_interval="$2}
-    $1=="clientalivecountmax"   {print "sshd_alive_count="$2}
-    $1=="port"                   {print "sshd_port="$2}'
+    tolower($1)=="permitemptypasswords"   {print "sshd_emptypw="$2}
+    tolower($1)=="pubkeyauthentication"   {print "sshd_pubkey="$2}
+    tolower($1)=="x11forwarding"          {print "sshd_x11="$2}
+    tolower($1)=="clientaliveinterval"    {print "sshd_alive_interval="$2}
+    tolower($1)=="clientalivecountmax"    {print "sshd_alive_count="$2}
+    tolower($1)=="port"                   {print "sshd_port="$2}')"
+  for k in root passauth kbdint emptypw pubkey x11 alive_interval alive_count port; do
+    printf '%s\n' "$SSHD_FACTS" | grep "^sshd_${k}=" || echo "sshd_${k}=unknown"
+  done
 else
   for k in root passauth kbdint emptypw pubkey x11 alive_interval alive_count port; do
     echo "sshd_${k}=unknown"
@@ -119,7 +126,7 @@ fi
 # count of keys, never the keys. Falls back to the documented default when
 # the server cannot dump its effective config.
 AKF="$( [ -n "$SSHD_EFFECTIVE_CONFIG_CMD" ] && sudo -n sh -c "$SSHD_EFFECTIVE_CONFIG_CMD" 2>/dev/null \
-        | awk '$1=="authorizedkeysfile"{for(i=2;i<=NF;i++) print $i}')"
+        | awk 'tolower($1)=="authorizedkeysfile"{for(i=2;i<=NF;i++) print $i}')"
 [ -n "$AKF" ] || AKF=".ssh/authorized_keys"
 N=0
 for f in $AKF; do

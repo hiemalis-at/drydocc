@@ -492,6 +492,14 @@ call the keyword `ChallengeResponseAuthentication` and report it under that
 name in their effective-config dump. Write whichever name `sshd -t` accepts on
 this server, and check the name the dump actually prints.
 
+The dump's keyword **case** varies by release too: current OpenSSH 10.x
+(observed 10.6p1, Fedora 45 vServer, 2026-12) prints keywords in CamelCase
+(`AuthorizedKeysFile`, `PermitRootLogin`, `Port`), older releases in lowercase.
+Every keyword match against the dump is therefore case-insensitive
+(`tolower($1)` in awk, `grep -i` elsewhere) — and only the keyword is folded,
+never a value: an `AuthorizedKeysFile` path is case-sensitive, and lowercasing
+it would point at a file the server does not read.
+
 Every form of the config below also carries the **session policy**
 (`hardening.ssh_session_policy`): empty passwords refused, X11 forwarding
 off, public-key authentication on, and dead peers dropped by keepalive
@@ -633,7 +641,7 @@ know whose keys they were.
 ```bash
 # over the doccap session, with sudo
 for f in $(sudo sh -c "${SSH_EFFECTIVE_CONFIG_CMD}" 2>/dev/null \
-             | awk '$1=="authorizedkeysfile"{for(i=2;i<=NF;i++) print $i}'); do
+             | awk 'tolower($1)=="authorizedkeysfile"{for(i=2;i<=NF;i++) print $i}'); do
   # expand the server's %h / %u tokens for root; skip a relative path's base
   p="$(printf '%s' "$f" | sed -e 's#%h#/root#g' -e 's#%u#root#g' -e 's#%%#%#g')"
   case "$p" in /*) ;; *) p="/root/$p" ;; esac
@@ -649,7 +657,35 @@ list of locations was assumed, not asked. A retired file keeps its mode and
 owner. A re-run finds nothing left to move, which makes it idempotent.
 
 **Verification.** No location the server reads for root holds a non-empty
-file. Re-run the loop's `test -s` alone, and expect no hit.
+file. Check it with a **different parser** than the retirement loop — re-using
+the loop's own parse lets one broken match pass both vacuously (seen on
+OpenSSH 10.x CamelCase output, 2026-12):
+
+```bash
+# over the doccap session, with sudo — grep extracts here; the loop's awk retired
+if [ -n "${SSH_EFFECTIVE_CONFIG_CMD}" ]; then
+  LOCATIONS="$(sudo sh -c "${SSH_EFFECTIVE_CONFIG_CMD}" 2>/dev/null \
+    | grep -i '^authorizedkeysfile' | sed 's/^[^ ]* *//')"
+else
+  LOCATIONS=".ssh/authorized_keys"   # documented default — journal the assumption
+fi
+HITS=0
+for f in $LOCATIONS; do
+  p="$(printf '%s' "$f" | sed -e 's#%h#/root#g' -e 's#%u#root#g' -e 's#%%#%#g')"
+  case "$p" in /*) ;; *) p="/root/$p" ;; esac
+  if sudo test -s "$p"; then
+    echo "still holds keys: $p ($(sudo grep -cE '^(ssh-|ecdsa-|sk-)' "$p") key lines)"
+    HITS=$((HITS + 1))
+  fi
+done
+[ "$HITS" -eq 0 ] || exit 1
+```
+
+Only the locations the server reads are checked — a file it does not read is
+not a door. When `ssh.effective_config_cmd` is `null`, the documented default
+`/root/.ssh/authorized_keys` is checked instead, and the journal says the
+location was assumed, not asked. Any hit fails the step loudly: do not record
+`hardening.ssh_root_login: disabled`; journal per § "Failure handling".
 
 **Record.** `hardening.ssh_root_login: disabled` once Step 6 passes and
 Step 7 has left root no key. Also `hardening.ssh_password_auth: disabled`,

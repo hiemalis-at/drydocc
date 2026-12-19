@@ -2,9 +2,13 @@
 # drydocc lab agent adapter: Mistral Vibe.
 #
 # The contract every adapter implements is scripts/lab/agents/README.md. Here:
-#   credentials  only $DRYDOCC_LAB_REAL_HOME/.vibe/.env is linked into the isolated
-#                home — never config.toml, agents, skills, plugins or history, so
-#                the agent sees the fork's skills (.vibe/skills) and nothing else
+#   credentials  only credentials from $DRYDOCC_LAB_REAL_HOME/.vibe are brought
+#                into the isolated home: .env is linked; the OIDC token files
+#                (oidc_tokens.json, auth_mechanism.json) are COPIED, never linked,
+#                so a token refresh in the run cannot write through to the admin's
+#                real session. Never config.toml, agents, skills, plugins or
+#                history, so the agent sees the fork's skills (.vibe/skills) and
+#                nothing else
 #   model        DRYDOCC_LAB_MODEL, when set, becomes VIBE_ACTIVE_MODEL; otherwise
 #                vibe's own default for a fresh home
 #   exit 75      an API-level end — invalid or missing key, rate limit, provider
@@ -20,6 +24,15 @@ cred="$DRYDOCC_LAB_REAL_HOME/.vibe/.env"
 if [ -e "$cred" ]; then
   ln -sfn "$cred" "$HOME/.vibe/.env"
 fi
+# OIDC credentials (vibe's console login) are credentials too: copy them so the
+# isolated home authenticates like the admin's own session. Copies, not links —
+# a refresh-token rotation inside the run must never rewrite the real home's
+# tokens and log the admin out.
+for f in oidc_tokens.json auth_mechanism.json; do
+  if [ -e "$DRYDOCC_LAB_REAL_HOME/.vibe/$f" ]; then
+    cp "$DRYDOCC_LAB_REAL_HOME/.vibe/$f" "$HOME/.vibe/$f"
+  fi
+done
 # The fork's drydocc MCP server, when this ref ships it: registered in the
 # isolated home, stdio, its path relative to the adapter's cwd (the fork root).
 if [ -e "scripts/drydocc/mcp_server.py" ] && command -v vibe >/dev/null; then
@@ -38,8 +51,9 @@ if [ "${1:-}" = "--check" ]; then
   ready=true detail="Mistral Vibe; billed per use"
   if ! command -v vibe >/dev/null; then
     ready=false detail="vibe is not installed"
-  elif [ ! -e "$cred" ] && [ -z "${MISTRAL_API_KEY:-}" ]; then
-    ready=false detail="no key — run vibe once, or set MISTRAL_API_KEY"
+  elif [ ! -e "$cred" ] && [ -z "${MISTRAL_API_KEY:-}" ] \
+       && [ ! -e "$DRYDOCC_LAB_REAL_HOME/.vibe/oidc_tokens.json" ]; then
+    ready=false detail="no credentials — run vibe once (OIDC login), or set MISTRAL_API_KEY"
   fi
   python3 -c 'import json, sys; print(json.dumps({"ready": sys.argv[1] == "true", "cost": "paid",
     "model": sys.argv[2], "detail": sys.argv[3]}, ensure_ascii=False))' "$ready" "${DRYDOCC_LAB_MODEL:-}" "$detail"
@@ -99,7 +113,7 @@ run_round() {  # run_round <prompt> [--resume <id>]
 }
 
 is_infra() {
-  grep -qE "API error from |Rate limits exceeded|Invalid API key|Set the environment variable" "$errlog"
+  grep -qE "API error from |Rate limits exceeded|Invalid API key|Set the environment variable|sign-in has expired|Missing MISTRAL_API_KEY" "$errlog"
 }
 
 rc=0

@@ -8,6 +8,24 @@ version is 0, a minor release may change conventions or the command surface.
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-19
+
+### Commands
+
+- **SSH lockdown works on servers that print CamelCase config keywords.**
+  Current OpenSSH (10.x) prints its effective-config dump's keywords in
+  CamelCase (`AuthorizedKeysFile`, `PermitRootLogin`, …) where older releases
+  print lowercase. `/bootstrap-node`'s root-key retirement matched only the
+  lowercase form, so on such a server it silently left root's
+  `authorized_keys` in place while recording the lockdown as done; the
+  retirement now matches keywords case-insensitively, and its verification
+  re-reads the locations with an independent parse instead of re-using the
+  retirement's own, so one broken match can no longer pass both. The sshd
+  facts `/onboard-node` and `/node-maintenance` read from the same dump parse
+  either case too, and any key the dump did not yield is now reported as
+  `unknown` instead of going missing — a failed or partial dump surfaces as
+  `unknown`, never as silence.
+
 ## [0.8.1] - 2026-12-18
 
 ### Commands
