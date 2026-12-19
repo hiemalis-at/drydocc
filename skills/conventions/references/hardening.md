@@ -88,10 +88,32 @@ Procedure: `hardening-recipes.md` § "Link-local name responders".
   that found the consumer is journaled as the reason. Adoption never turns
   forwarding off under a running consumer.
 - **It does not touch other drydocc sysctl drop-ins.** The unprivileged-port
-  floor that `podman-quadlets` lowers on demand lives in its own file.
+  floor that `podman-quadlets` lowers on demand lives in its own file, and so
+  does the swappiness pin § "Host swap" writes; the three share no key.
 
 Keys, derivation and verification: `hardening-recipes.md` § "Kernel
 hardening".
+
+### Host swap
+
+- **Swap is present and persistent.** The node has an active swap carrier
+  that survives reboot, sized by the documented rule when drydocc creates
+  it and recorded exactly as found when it adopts one. It is an OOM safety
+  net: swappiness is low so swap does not compete with the page cache, and
+  the recorded value is pinned in drydocc's own sysctl drop-in so a release
+  upgrade resetting it becomes detectable drift.
+- **Existing swap satisfies the item.** A swap file, a partition, or a
+  compressed-RAM device already active is recorded as found — never
+  resized, never doubled with a second carrier.
+- **A deliberate opt-out is a recorded state.** A node whose workloads must
+  never swap records `hardening.swap: disabled` with the reason journaled;
+  drift detection honors that decision instead of reporting it.
+- **The particulars are declared.** `node.yaml:swap` records the carrier's
+  kind, device, size, swappiness and whether drydocc provisioned or adopted
+  it; `hardening.swap` records that the outcome was verified live.
+
+Procedure: `hardening-recipes.md` § "Host swap". The recurring check is
+`/node-maintenance`'s `node-hardening-holds` item.
 
 ### File Integrity
 

@@ -30,7 +30,7 @@ hardware:
     cores: 4
     threads: 4
   memory_mb: 4096
-  swap_mb: 0
+  swap_mb: 2048
   disks:
     - device: mmcblk0
       size_gb: 64
@@ -60,7 +60,14 @@ hardening:
   kernel_hardening: enabled
   file_integrity: enabled
   name_responders: disabled
+  swap: enabled
   tailscale: joined
+swap:                          # the board shipped with compressed-RAM swap — adopted as found
+  kind: zram
+  device: /dev/zram0
+  size_mb: 2048
+  swappiness: 60               # the as-found value, pinned — never re-tuned on adoption
+  source: adopted
 remote_ide:
   vscode_server: unknown
   reason: ""

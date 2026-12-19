@@ -27,7 +27,7 @@ metadata:
   - Scaffolds `nodes/<slug>/` (`node.yaml`, `journal/`, `use-cases/`) — Phase 0.
   - Progressively fills `node.yaml`: `distro/distro_version/arch`,
     `system_facts.*`, `identity.*`, `hardware.*`, `provisioning.*`, `ssh.*`,
-    `hardening.*`, `last_bootstrapped`.
+    `hardening.*`, `swap`, `last_bootstrapped`.
   - Appends one journal entry under `nodes/<slug>/journal/` with `scope: hardening`.
 - **Writes (on the admin laptop):**
   - `~/.ssh/doccap-at-<slug>` (0600) when a key is generated (`secrets`
@@ -47,6 +47,9 @@ metadata:
     see `references/hardening-recipes.md` § "Link-local name responders"
   - `/etc/sysctl.d/90-drydocc-hardening.conf` (root, 0644) — see
     `references/hardening-recipes.md` § "Kernel hardening"
+  - The host swap carrier (a swap file root 0600, or the adopted device),
+    its boot-mount-table entry, and `/etc/sysctl.d/99-drydocc-swap.conf`
+    (root, 0644) — see `references/hardening-recipes.md` § "Host swap"
   - The file-integrity tool's exclusions and database (root) — see
     `references/hardening-recipes.md` § "File integrity"
   - `/etc/drydocc/node-name` (root, 0644)
@@ -264,6 +267,19 @@ escalating with `sudo`. Consult `references/hardening-recipes.md`.
     (quadlets are a systemd feature); state the reason and the
     failing check, per `references/distro-agnosticism.md` Rule 4, rather than
     naming a distro.
+23a. **Establish host swap** per `references/hardening-recipes.md`
+    § "Host swap": probe first — an active swap carrier (including a
+    compressed-RAM device) is adopted as found, recorded, and its swappiness
+    pinned; no question is asked on that path. On a swapless box, ask
+    `[decision: bootstrap.swap]` with the derived size
+    (`min(50% of RAM, 8 GiB)`): accept it, name another size, or `skip`
+    (deliberate opt-out → `hardening.swap: disabled`, reason journaled, no
+    `swap` block). The disk-headroom guard and the
+    refusal-on-unverifiable-filesystem rule live in the recipe. Persist the
+    carrier, pin the recorded swappiness in
+    `/etc/sysctl.d/99-drydocc-swap.conf`, verify every read-back, and refresh
+    `hardware.swap_mb` from the fresh `SwapTotal` read (journaled as
+    drydocc-caused).
 24. Bring the firewall to default-deny-inbound with `ssh_fallback_port` and
     the tailnet interface allowed, per `references/hardening-recipes.md`
     § "Firewall" → "Full hardening" — do not restate its rule sequence here.
@@ -348,6 +364,8 @@ escalating with `sudo`. Consult `references/hardening-recipes.md`.
     `hardening.ssh_session_policy` (as step 22 recorded it),
     `hardening.kernel_hardening: enabled`, `hardening.file_integrity: enabled`,
     `hardening.name_responders: disabled`,
+    `hardening.swap` + the `swap` block (as step 23a recorded them; `disabled`
+    with no block on opt-out),
     `hardening.tailscale: joined` (`deferred` when the tailnet is off), the `remote_ide` block from the step-29b probe
     (`vscode_server`, `reason`, `probed: <today>`), plus any
     `provisioning.*`/`ssh.*`/`system_facts.*`/`identity.*`/`hardware.*` not yet written (the
@@ -360,7 +378,9 @@ escalating with `sudo`. Consult `references/hardening-recipes.md`.
     - `## What was done` — bullet list (provisioning, key, hardening), naming
       the `system_facts`, `identity` and `hardware` discovered in step 14 explicitly (the
       **hash**, never the raw machine id); see `references/journal.md` for the
-      phrasing. Also name the forwarding verdict (step 28b), and the integrity
+      phrasing. Also name the forwarding verdict (step 28b), the swap outcome
+      (step 23a: kind, device, size, swappiness, source — or the opt-out
+      reason), and the integrity
       database path and its `sha256:` hash (step 30b). That hash is the
       off-node record every later integrity check compares against.
     - `## Commands` — every command verbatim, with exit codes.

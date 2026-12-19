@@ -2282,7 +2282,7 @@ def reset_node(root: Path, run_id: str, node: str, *, log) -> str:
 
 # conventions/references/node-profile.md § "Box-bound fields" is the authority
 # for these; extraction strips exactly what it lists.
-BOX_BOUND_REMOVED = ("distro", "distro_version", "arch", "system_facts", "identity", "hardware", "ssh",
+BOX_BOUND_REMOVED = ("distro", "distro_version", "arch", "system_facts", "identity", "hardware", "swap", "ssh",
                      "remote_ide", "resource_drain")
 AUDIT_WRITTEN = ("last_audited", "last_audited_commit", "fingerprints")
 TELEMETRY_WRITTEN = ("last_evaluated", "baseline")

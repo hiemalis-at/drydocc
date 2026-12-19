@@ -66,7 +66,7 @@ reports `n/a` and costs nothing.
 | `resources-within-baseline` | every container's CPU and memory behave the way its own baseline says they do | ≥1 active use-case declares containers | **reports**; acts only on an accepted re-base | note |
 | `logs-within-baseline` | no container's error output has risen above its own baseline | ≥1 active use-case declares containers | **reports**; acts only on an accepted re-base | note |
 | `resource-drain-current` | `node.yaml:resource_drain` describes the box's drain as of this sweep — one KPI percent, the tightest-resource headroom | `node.yaml:hardware` is present | **acts** — writes the `resource_drain` block, agent-present only | note |
-| `node-hardening-holds` | live firewall, fail2ban, sshd and kernel state still match what `hardening.*` claims | any of those `hardening.*` fields is not `unknown` | **reports** → `/bootstrap-node` | note |
+| `node-hardening-holds` | live firewall, fail2ban, sshd, kernel and swap state still match what `hardening.*` claims | any of those `hardening.*` fields is not `unknown` | **reports** → `/bootstrap-node` | note |
 | `access-reviewed` | no unexpected root-equivalent, passwordless or key-holding account, and no unreviewed sudo rule | always | **reports** | note |
 | `privileged-files-within-baseline` | the setuid/setgid and world-writable sets are the ones last accepted | always | **reports**; re-base on acceptance | note |
 | `persistence-reviewed` | every scheduled job is framework-owned or already seen | always | **reports**; re-base on acceptance | note |
@@ -217,7 +217,7 @@ Keys the probe emits:
 | `podman_root` | the mount holding the podman store (`podman info` graph root, resolved to its filesystem) | `resource-drain-current` |
 | `fs:<mount>` | `<used_kb>\|<total_kb>` for each local filesystem holding the podman store or a declared volume root; tmpfs excluded | `resource-drain-current` |
 | `notify_helper` | `present` / `absent` | whether the automation can publish |
-| `sshd_*`, `root_akeys`, `responder`, `responders_probed`, `sysctl_*`, `kernel_dropin`, `ts_advertises_routes`, `firewall_status`, `fail2ban` | as `onboard-node/references/onboard-recipes.md` § "Inventory probes" emits them | `node-hardening-holds` |
+| `sshd_*`, `root_akeys`, `responder`, `responders_probed`, `sysctl_*`, `kernel_dropin`, `ts_advertises_routes`, `firewall_status`, `fail2ban`, `swap`, `swappiness`, `swap_fstab`, `swap_dropin`, `swap_zram_unit` | as `onboard-node/references/onboard-recipes.md` § "Inventory probes" emits them | `node-hardening-holds` |
 | `uid0:<account>`, `emptypw:<account>`, `shell:<account>` | `1` per account, or `no-probe` | `access-reviewed` |
 | `akeys:<account>` | comma-separated key fingerprints | `access-reviewed` |
 | `sudoers_valid` | `yes` / `no` / `no-probe` | `access-reviewed` |
@@ -760,16 +760,20 @@ re-base. Rules that hold for all eight:
 **Goal.** What `node.yaml:hardening` claims is what the node is doing right
 now: the firewall is enforcing, fail2ban is running, the effective sshd
 config and every drydocc kernel key match the baseline, root holds no
-authorized key, and no link-local name responder answers beyond loopback.
+authorized key, no link-local name responder answers beyond loopback, and
+host swap is active, persisted, and at the recorded `swap` particulars —
+kind, device, size, swappiness. A `swap: disabled` claim (the deliberate
+opt-out) holds when no swap is active.
 
 **Report-only.**
 
 No dialect of its own. The probe emits the same `sshd_*`, `root_akeys`,
 `responder`, `sysctl_*`, `kernel_dropin` and `ts_advertises_routes` keys that
 `onboard-node/references/onboard-recipes.md` § "Inventory probes" defines,
-plus the firewall status and fail2ban's unit state. Each field is classified
-by that file's § "Hardening classification rules". The classification lives
-there once, not here. `file_integrity` is judged by
+plus the firewall status, fail2ban's unit state, and the swap keys (`swap`,
+`swappiness`, `swap_fstab`, `swap_dropin`, `swap_zram_unit`). Each field is
+classified by that file's § "Hardening classification rules". The
+classification lives there once, not here. `file_integrity` is judged by
 `file-integrity-verified` and `tailscale` by `tailnet-healthy`.
 
 A field that classifies `drift` against a profile that says it is at

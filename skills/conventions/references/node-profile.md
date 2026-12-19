@@ -44,7 +44,7 @@ hardware:                        # box-bound capacity, probed — absent = unkno
     cores: 24                    # physical cores
     threads: 48                  # logical processors — the CPU capacity unit
   memory_mb: 65536               # total RAM, MiB
-  swap_mb: 0                     # total swap, MiB
+  swap_mb: 8192                  # total swap, MiB
   disks:                         # whole block devices
     - device: nvme0n1
       size_gb: 500
@@ -87,7 +87,14 @@ hardening:                     # each: enabled | disabled | unknown
   kernel_hardening: enabled    # the drydocc sysctl drop-in holds live
   file_integrity: enabled      # an integrity database is initialised, its hash recorded
   name_responders: disabled    # no LLMNR/mDNS responder answers beyond loopback
+  swap: enabled                # active, persisted, at the recorded particulars; disabled = deliberate opt-out
   tailscale: joined            # joined | deferred | unknown
+swap:                          # absent = never established or adopted
+  kind: swapfile               # swapfile | zram | partition | unknown — open vocabulary
+  device: /swapfile            # path, block device, or unit name that carries swap
+  size_mb: 8192                # established/adopted total, MiB
+  swappiness: 10               # vm.swappiness this node is held to
+  source: provisioned          # provisioned | adopted
 remote_ide:
   vscode_server: compatible      # compatible | incompatible | unknown
   reason: ""                     # short note when incompatible (empty otherwise)
@@ -215,7 +222,11 @@ a field's name and enum do not convey.
   means unknown: a consumer that needs capacity reports `n/a` and points at
   `/bootstrap-node`, never guesses. On audit-&-repair re-runs, capacity
   drift is **warned, not silently overwritten** — a box with different RAM
-  or core counts is box-replacement evidence. For `source: vm`, a
+  or core counts is box-replacement evidence. A `swap_mb` difference is
+  swap drift, not box-replacement evidence: § "Host swap" in the same
+  recipes file accounts for it and refreshes the value from a fresh
+  `SwapTotal` read, journaled as drydocc-caused when this run established
+  the change. For `source: vm`, a
   disagreement with the `provisioning` request is a warning, never a
   refusal: the request is what was asked for, the probe is what the guest
   reports. `/node-maintenance` never writes this block. The concrete probe:
@@ -304,6 +315,12 @@ a field's name and enum do not convey.
     initialised on the hardened box and its hash recorded off the node (in the
     journal). The tool that provides it is recorded under
     `system_facts.capabilities`, not here.
+  - **`swap`** — `enabled` when swap is active, persists across reboot, and
+    matches the recorded `swap` particulars (kind, device, size, swappiness);
+    `disabled` is a deliberate admin opt-out — a node whose workloads must
+    never swap — with the reason journaled. The sizing rule, the adoption of
+    existing swap/zram, and the verification live in
+    `bootstrap-node/references/hardening-recipes.md` § "Host swap".
   - **Absent field** — a profile written before a field existed reads it as
     `unknown`. The next `/bootstrap-node` audit-&-repair run probes the field
     and offers to establish it, so older nodes catch up on their own.
@@ -312,6 +329,25 @@ a field's name and enum do not convey.
     would orphan their profiles. New fields never follow it.
   - Future flags (e.g. `firewall_default_deny_inbound`, `mac_enforcing`) take
     tool-agnostic names, with the concrete tool recorded in `system_facts`.
+- **`swap`** — What drydocc **established or adopted** as the node's host
+  swap: the particulars the baseline item and every later drift check hold
+  the node to. A **missing block** means swap was never established or
+  adopted (an opt-out records `hardening.swap: disabled` and no block).
+  `size_mb` is the established/adopted declaration; `hardware.swap_mb` stays
+  the live probed capacity — the same request-vs-probe split
+  `provisioning.memory_mb` / `hardware.memory_mb` uses. Box-bound: removed
+  when a runbook bundle moves to another box.
+  - **`kind`** — The carrier: `swapfile`, `zram`, `partition`, or any other
+    value a probe returns (open vocabulary, recorded verbatim).
+  - **`device`** — The path, block device, or unit name that carries swap
+    (e.g. `/swapfile`, a block device, the zram unit).
+  - **`size_mb`** — Total established/adopted swap, MiB.
+  - **`swappiness`** — The `vm.swappiness` value this node is held to: the
+    framework's low provisioned default when drydocc created the swap, the
+    as-found value when adopted, pinned in drydocc's own sysctl drop-in
+    either way.
+  - **`source`** — `provisioned` (drydocc created it) or `adopted` (it was
+    already there, recorded as found, never resized).
 - **`remote_ide`** — Whether the node can host an in-IDE remote backend. Probed
   by `/bootstrap-node` (Phase 4) and `/onboard-node` (finalize) once key access
   exists, refreshed on re-runs, and used to tell the admin which surface to
@@ -369,6 +405,7 @@ follows:
 | `distro`, `distro_version`, `arch`, `system_facts` | removed — `/bootstrap-node` probes them |
 | `identity` | removed — it *is* the box |
 | `hardware` | removed — `/bootstrap-node` probes the new box's capacity |
+| `swap` | removed — `/bootstrap-node` establishes or adopts swap on the new box |
 | `ssh` | removed — the server is probed, and the admin's key is made for the new box |
 | `remote_ide` | removed — probed |
 | `resource_drain` | removed — capacity differs; the next declaration event or sweep recomputes it |
@@ -392,13 +429,17 @@ SKILL.md — not here.
 1. **`/bootstrap-node <slug>`** (fresh boxes) — scaffolds the stub in Phase 0
    (`hardening.*: unknown`, `last_bootstrapped: null`), then fills
    `distro`/`distro_version`/`arch`/`system_facts.*`/`identity.*`/`hardware.*`/`ssh.*` from
-   **live probes** in Phase 2, `hardening.*` in Phase 3, and
+   **live probes** in Phase 2, `hardening.*` in Phase 3 (step 23a also writes
+   the `swap` block and refreshes `hardware.swap_mb` from the swap it
+   established or adopted), and
    `provisioning.*`/`remote_ide`/`last_bootstrapped` in Phase 6. Never from
    admin claims — always discovered.
 2. **`/onboard-node <slug>`** (existing, externally-configured boxes) — writes
    the same fields, including `identity.*` and `hardware.*`, but every `hardening.*` change is
    gated on per-item admin approval, and discovered containers become
-   `status: planned` use-case docs. Sets `last_bootstrapped` only if
+   `status: planned` use-case docs. The `swap` block is written from the
+   inventory probe or the reconcile delta — adopted swap is recorded as
+   found, never resized. Sets `last_bootstrapped` only if
    every field reaches baseline AND cut-over verification passes.
 3. **Audit** — re-running `/bootstrap-node` on a node with `last_bootstrapped`
    set triggers audit-&-repair: live state, including `identity.*` and
@@ -413,7 +454,7 @@ SKILL.md — not here.
    re-checked by audit-&-repair, and a maintenance sweep recording new
    capacity without accounting for the change would hide a replaced box.
    It never
-   writes `hardening.*`: that block describes protections whose repair belongs
+   writes `hardening.*` or `swap`: that block describes protections whose repair belongs
    to audit-&-repair above, and recording a corrected value without restoring
    the protection would make this file claim a posture nobody re-established.
    A discrepancy there is reported, with `/bootstrap-node <node>` emitted.

@@ -90,6 +90,15 @@ from scratch.
    The deferred `last_applied` refusal is checked in step 3, after
    classification.
 
+   **Host-swap advisory (never a refusal).** When any
+   `spec.containers.*.resources.memory_swap_max` is set, read
+   `nodes/<self>/node.yaml`: if `hardening.swap: disabled`, or
+   `hardware.swap_mb: 0`, or `hardening.swap` is `unknown`/absent with no
+   `swap` block, warn that `MemorySwapMax` presupposes host swap the node is
+   not recorded to have — name the containers and the key, and point at
+   `/bootstrap-node <self>` (audit-&-repair) to establish swap or record the
+   opt-out. Print the warning, journal it under Notes, and continue.
+
 3. **Classify the run.** Read the doc's `## Migration` section, if any
    (`conventions` `references/use-case-doc.md` § Migration): `owner:` (default
    `doccap`), the `containers:` pairs (a spec key without a pair adopts a

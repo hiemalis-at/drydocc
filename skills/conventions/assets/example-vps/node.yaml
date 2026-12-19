@@ -27,7 +27,7 @@ hardware:
     cores: 2
     threads: 4
   memory_mb: 8192
-  swap_mb: 0
+  swap_mb: 4096
   disks:
     - device: vda
       size_gb: 80
@@ -57,7 +57,14 @@ hardening:
   kernel_hardening: enabled
   file_integrity: enabled
   name_responders: disabled
+  swap: enabled
   tailscale: joined
+swap:
+  kind: swapfile
+  device: /swapfile
+  size_mb: 4096                # min(50% of 8192 MiB RAM, 8 GiB cap)
+  swappiness: 10
+  source: provisioned
 remote_ide:
   vscode_server: compatible
   reason: ""

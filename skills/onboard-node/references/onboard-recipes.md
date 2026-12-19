@@ -173,6 +173,39 @@ else
   echo ts_advertises_routes=no
 fi
 
+# Host swap — the active carriers, their persistence, and the live
+# swappiness (bootstrap-node/references/hardening-recipes.md § "Host swap").
+# Reading needs no privilege.
+if command -v swapon >/dev/null 2>&1; then
+  SWAPON_OUT="$(swapon --show=NAME,TYPE,SIZE --bytes --noheadings 2>/dev/null)"
+  if [ -n "$SWAPON_OUT" ]; then
+    printf '%s\n' "$SWAPON_OUT" | while read -r SW_NAME SW_TYPE SW_SIZE; do
+      echo "swap=${SW_NAME}|${SW_TYPE}|${SW_SIZE}"
+    done
+  else
+    echo swap=none
+  fi
+else
+  echo swap=unknown
+fi
+echo "swappiness=$(sysctl -n vm.swappiness 2>/dev/null || echo unknown)"
+# Persistence: the boot mount table's swap entries, drydocc's own pin, and
+# the enabled unit owning a compressed-RAM device (named by the generator).
+FSTAB_SWAP="$(awk '$3=="swap"{print $1}' /etc/fstab 2>/dev/null)"
+if [ -n "$FSTAB_SWAP" ]; then
+  printf '%s\n' "$FSTAB_SWAP" | while read -r f; do echo "swap_fstab=$f"; done
+else
+  echo swap_fstab=none
+fi
+test -f /etc/sysctl.d/99-drydocc-swap.conf \
+  && echo swap_dropin=present || echo swap_dropin=absent
+ZRAM_UNITS="$(systemctl list-unit-files --state=enabled --no-legend 2>/dev/null | awk '$1 ~ /zram/ {print $1}')"
+if [ -n "$ZRAM_UNITS" ]; then
+  printf '%s\n' "$ZRAM_UNITS" | while read -r u; do echo "swap_zram_unit=$u"; done
+else
+  echo swap_zram_unit=none
+fi
+
 # File integrity. $INTEGRITY_PROBES: newline "<tool>|<db-path-cmd>" pairs
 # from bootstrap-node/references/hardening-recipes.md § "File integrity"
 # Observed dialects (or freshly derived there). <db-path-cmd> asks the
@@ -538,6 +571,7 @@ preserves instead).
 | Link-local name responders off       | `bootstrap-node/references/hardening-recipes.md#link-local-name-responders` | every `responder=` line from § "Inventory probes" above |
 | SSH session policy                   | `bootstrap-node/references/hardening-recipes.md#ssh-lockdown-ordering-dual-port-transitional` (same drop-in as the lockdown) | the five `sshd_emptypw=` … `sshd_alive_count=` keys from § "Inventory probes" above |
 | Kernel hardening drop-in             | `bootstrap-node/references/hardening-recipes.md#kernel-hardening`           | the `sysctl_*=` keys, `kernel_dropin=`, and `ts_advertises_routes=` from § "Inventory probes" above, plus the rootful container networks from the container inventory |
+| Host swap                             | `bootstrap-node/references/hardening-recipes.md#host-swap`              | the `swap=` lines, `swappiness=`, `swap_fstab=`, `swap_dropin=` and `swap_zram_unit=` from § "Inventory probes" above |
 | File-integrity database              | `bootstrap-node/references/hardening-recipes.md#file-integrity`             | `integrity_tool=` + `integrity_db_hash=` from § "Inventory probes" above                                 |
 | Tailscale joined as `<hostname>`     | `bootstrap-node/references/hardening-recipes.md#tailscale-up`               | that section's `ts_self_up` — the node's own status entry, never a grep of the peer table                 |
 | Lingering enabled for doccap        | `bootstrap-node/references/hardening-recipes.md#lingering--identity-file`                  | `loginctl show-user doccap --property=Linger --value`                                                   |
@@ -550,7 +584,7 @@ behaviour identical to a clean bootstrap.
 
 ## Hardening classification rules
 
-For each of the nine `hardening.*` fields, the probe output maps to one
+For each of the ten `hardening.*` fields, the probe output maps to one
 of `aligned | drift | unknown`. Every row classifies the **probe's emitted
 key**, not a tool's output text, so a node whose firewall or SSH server is one
 nobody has written down still classifies — the § "Inventory probes" contract
@@ -565,6 +599,7 @@ already resolved which tool answered, and `unknown` is always a legal result.
 | `ssh_password_auth`   | `sshd_passauth=no` AND `sshd_kbdint=no`                   | either is `yes`. Keyboard-interactive is the same password through PAM | either `unknown`                          |
 | `ssh_session_policy`  | `sshd_emptypw=no`, `sshd_pubkey=yes`, `sshd_x11=no`, and both `sshd_alive_*` greater than `0` | any of those five differs. An `sshd_alive_interval=0` means dead peers are never dropped | any of the five `unknown` |
 | `kernel_hardening`    | every `sysctl_*` key equals the value the § "Kernel hardening" verdict derives for this box | any key differs. Forwarding left on under a consumer is **not** a difference: the derived value is "as found" | any key `unknown`, or the consumer verdict could not be reached |
+| `swap`                | a `swap=` line names an active carrier AND it is persisted (a `swap_fstab=` line names it, or for a compressed-RAM device a `swap_zram_unit=` line is enabled) AND — when a `swap:` block is already recorded — live kind/device/size and `swappiness=` match it. No recorded block yet: the first adoption records as-found, never resized | `swap=none` (swapless), OR active but not persisted, OR a recorded particular differs | `swap=unknown`, or the probe was refused |
 | `file_integrity`      | `integrity_tool` present AND `integrity_db_hash` equals a hash this node's journal recorded | tool absent, database absent, or a database whose hash **no journal entry recorded**. The framework did not see that database built, so it cannot vouch for the state it describes | probe error / sudo denied |
 | `tailscale`           | `tailscale status` lists `<tailscale_hostname>` as active | installed but logged-out / wrong hostname                | tailscale not installed                  |
 
@@ -585,7 +620,9 @@ The matching value to write back into `node.yaml:hardening.*` follows
 the standard enum:
 
 - `firewall`, `fail2ban`, `ssh_session_policy`, `kernel_hardening`,
-  `file_integrity` → `enabled` / `disabled` / `unknown`.
+  `file_integrity`, `swap` → `enabled` / `disabled` / `unknown`. For `swap`,
+  `disabled` on a swapless box is the deliberate opt-out — the reason is
+  journaled.
 - `name_responders` → `disabled` (baseline reached) / `enabled` / `unknown`.
 - `ssh_root_login`, `ssh_password_auth` → `disabled` (= `drydocc`
   baseline reached) / `enabled` (= still permitted) / `unknown`.
@@ -650,6 +687,12 @@ Special cases:
 - `file_integrity` `apply` is queued until the end of the run (`onboard-node`
   step 18c). Its menu says so, because an init before the other applies
   would record a box this run is about to change.
+- `swap` with an active carrier is **aligned**: the particulars are recorded
+  as found (`source: adopted`), never resized, and the as-found swappiness is
+  pinned. `apply` on a swapless box runs the § "Host swap" idiom at the
+  derived size (`min(50% of RAM, 8 GiB)`); `apply` on an active but
+  unpersisted carrier persists it as-is. `skip` on a swapless box records
+  `disabled` — the deliberate opt-out — with the reason journaled.
 - `tailscale = unknown` and admin chooses `apply`: the agent resolves
   `DOCCAP_TS_KEY` via `secrets` § "Session secrets" at that moment
   (lazy, env-var-first — admins who skip never trigger a resolution).

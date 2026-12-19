@@ -35,6 +35,8 @@ metadata:
     config when that fact is `null` — see `bootstrap-node`'s SSH lockdown
     recipe), the firewall tool's persistent store (per
     `system_facts.firewall.tool`), `/etc/sysctl.d/90-drydocc-hardening.conf`,
+    the host swap carrier and its boot-mount-table entry (adopted as-is, or
+    created at the derived size) plus `/etc/sysctl.d/99-drydocc-swap.conf`,
     root's authorized keys (moved aside, never deleted), the name resolver's
     drop-in or a responder-only daemon's unit state, and the file-integrity
     tool's exclusions and database (installing the tool
@@ -47,7 +49,9 @@ metadata:
   - Scaffolds `nodes/<slug>/` if absent (Phase 1 step 2).
   - Updates `nodes/<self>/node.yaml`: `system_facts`, `identity` and
     `hardware` from the
-    Phase 2 probe, `hardening.*` per reconcile delta, and `remote_ide` from the
+    Phase 2 probe, `hardening.*` per reconcile delta, the `swap` block from
+    the inventory probe or the reconcile delta (adopted as found, never
+    resized), and `remote_ide` from the
     Phase 9 probe. `last_bootstrapped` is set ONLY if every `hardening.*` field
     reaches baseline AND cut-over verification passes during this run.
   - Adds one `nodes/<self>/use-cases/<slug>.md` (status: planned) per accepted
@@ -231,7 +235,7 @@ its owner.
 
 ### Phase 6 — Classify hardening
 
-13. For each of the nine `hardening.*` fields, apply the rules from
+13. For each of the ten `hardening.*` fields, apply the rules from
     `references/onboard-recipes.md` § "Hardening classification rules" against the
     probe output. Build a `drift_report` array; each entry carries
     `{field, current, desired, classification, bootstrap_anchor,
@@ -275,6 +279,12 @@ its owner.
       For `hardening.file_integrity`, an `apply` is **queued, not run**. The
       database is initialised in step 18c, after everything else this run
       changes on the box.
+
+      For `hardening.swap`, an active carrier is adopted as found — never
+      resized; `apply` on a swapless box runs the § "Host swap" idiom at the
+      derived size, and `apply` on an active-but-unpersisted carrier persists
+      it as-is. `skip` on a swapless box is the deliberate opt-out
+      (`disabled`, reason journaled).
 16. If any sshd-affecting apply ran (`ssh_root_login`, `ssh_password_auth`
     or `ssh_session_policy`), perform the cut-over routine from
     `bootstrap-node/references/hardening-recipes.md`
@@ -327,6 +337,10 @@ its owner.
 19. Update `nodes/<self>/node.yaml`:
     - For each `hardening.*` field: write the value from the reconcile
       delta (per-item resolution from Phase 7).
+    - Write the `swap` block from the inventory probe or the reconcile delta
+      — adopted swap recorded as found (`source: adopted`), never resized; a
+      provisioned carrier records `source: provisioned`; an opt-out records
+      no block.
     - Write the `remote_ide` block from the step-18b probe (`vscode_server`,
       `reason`, `probed: <today>`).
     - Confirm `hardware.*` is present from the step-5 probe; a resume that
@@ -336,7 +350,9 @@ its owner.
       `fail2ban: enabled`, `ssh_root_login: disabled`,
       `ssh_password_auth: disabled`, `ssh_session_policy: enabled`,
       `kernel_hardening: enabled`, `file_integrity: enabled`,
-      `name_responders: disabled`, `tailscale: joined`) AND the
+      `name_responders: disabled`, `swap: enabled` or `disabled` (a journaled
+      opt-out is a resolved baseline state; `unknown` blocks),
+      `tailscale: joined`) AND the
       cut-over verification routine passed during this run. Otherwise
       leave `last_bootstrapped: null` so the lifecycle is honest about
       the box's state.

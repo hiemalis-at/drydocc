@@ -23,6 +23,8 @@ provisioning lives in the sibling `provision-vm` skill.
 - [Verify key + sudo (before touching sshd)](#verify-key--sudo-before-touching-sshd)
 - [SSH lockdown ordering (dual-port transitional)](#ssh-lockdown-ordering-dual-port-transitional)
 - [Package installation](#package-installation)
+- [Host swap](#host-swap) — the OOM safety net: provisioned or adopted,
+  persisted, swappiness pinned in drydocc's own drop-in
 - [Firewall](#firewall) — rule tagging; fallback port; full Phase 3 hardening;
   [adoption variant](#adoption-variant-called-by-onboard-node-phase-7);
   [use-case port rules](#use-case-port-rules) (add/remove, called by the
@@ -321,10 +323,12 @@ journaled in the same commit (`conventions` skill's `references/node-profile.md`
 `references/journal.md`). In audit-&-repair mode, compare against the existing
 block and **warn on drift** rather than overwriting: a box whose RAM or core
 counts changed is box-replacement evidence, and the admin accounts for it
-before the live values are recorded. For `source: vm`, a disagreement with
-the `provisioning` request (`vcpus`, `memory_mb`, `disk_gb`) is a warning, not
-a refusal — the request is what was asked for, the probe is what the guest
-reports.
+before the live values are recorded. A `swap_mb` difference alone is swap
+drift, not box-replacement evidence — § "Host swap" accounts for it in
+Phase 3 and refreshes the value from the fresh `SwapTotal` read. For
+`source: vm`, a disagreement with the `provisioning` request (`vcpus`,
+`memory_mb`, `disk_gb`) is a warning, not a refusal — the request is what was
+asked for, the probe is what the guest reports.
 
 ## Create doccap via root password
 
@@ -792,6 +796,140 @@ sudo apt-get update
 ```
 (swap `debian`→`ubuntu` in both URLs on an Ubuntu box.) Not independently
 verified in this repo's test history — same provenance as the apt row above.
+
+## Host swap
+
+**Goal.** The node has an active swap carrier that survives reboot. When
+drydocc creates it, its size is `min(50% of RAM, 8 GiB)` —
+`min(hardware.memory_mb / 2, 8192)` MiB — and `vm.swappiness` is 10: an OOM
+safety net that does not compete with the page cache. When the box already
+has swap (a swap file, a partition, or a compressed-RAM device), the goal is
+satisfied by recording it exactly as found — never resized, never doubled
+with a second carrier. Either way the recorded swappiness is pinned in
+drydocc's own drop-in and reads back live after `sysctl --system`, and
+`hardening.swap` records that the outcome was verified. A deliberate admin
+opt-out records `hardening.swap: disabled` with the reason journaled and no
+`swap` block — a resolved baseline state, not a gap.
+
+**Fact.** None new. Probe live, in this order:
+
+```bash
+# Any active carrier satisfies the goal's existence half — adopt, don't add.
+swapon --show=NAME,TYPE,SIZE --bytes
+# The live swappiness, and the target filesystem's type and free space.
+sysctl -n vm.swappiness
+findmnt -no FSTYPE,AVAIL /
+```
+
+`hardware.memory_mb` (probed in Phase 2) sizes a new carrier. The systemd
+gate (`system_facts.service_manager`) already covers the service-manager
+side; no new `system_facts` key earns a slot here — the filesystem type is
+probed at the moment it decides, like § "Kernel hardening" probes its
+forwarding consumers.
+
+**Deriving an unseen dialect.** Three paths, decided by the probe:
+
+1. **An active carrier exists — adopt it.** Record kind (`file` →
+   `swapfile`, `partition` → `partition`, a compressed-RAM device → `zram`),
+   device, size and the as-found swappiness with `source: adopted`. Pin that
+   swappiness in the drop-in below (a live no-op when equal). Check
+   persistence: a file or partition needs its boot-mount-table (fstab)
+   entry; a compressed-RAM device needs the unit or generator that owns it
+   enabled. Active but not persisted → persist it **as-is**, never resized.
+   No question is asked on this path. In audit-&-repair, an active carrier
+   against a `disabled` claim is drift — the opt-out was violated: report it
+   and resolve it with the admin (re-record as adopted, or the admin removes
+   the carrier); never silently overwrite the opt-out.
+2. **No swap — create a swap file.** The default carrier is `/swapfile` on
+   the filesystem holding `/`; another local filesystem with room is the
+   fallback when the default cannot carry a verified swap file. The size is
+   the goal's rule, under a **disk-headroom guard**: the target filesystem
+   must keep ≥ 1 GiB free after creation. When it cannot, the
+   `[decision: bootstrap.swap]` answer offers the largest size preserving
+   headroom (floor 512 MiB) or the opt-out — never fills the disk. The file
+   must be root-owned 0600 and hole-free. `fallocate` is fast but **not
+   valid on every filesystem**: a copy-on-write filesystem needs NOCOW set
+   on the empty file before any data is written, or its own swap-file
+   creation command that handles this internally; some filesystems cannot
+   carry a swap file at all. Verify the filesystem's swap support before
+   writing — when nothing on the box can carry a verified swap file, refuse
+   with the failing check stated (`conventions` skill's
+   `references/distro-agnosticism.md` Rule 4) and offer the opt-out. Then
+   `mkswap`, `swapon`, the fstab entry, `daemon-reload`, and the drop-in.
+3. **The admin opts out** (`skip` at `[decision: bootstrap.swap]`, asked
+   only on path 2): write nothing on the node; record
+   `hardening.swap: disabled` and journal the reason.
+
+The non-dialect half of path 2 — the boot mount table, the swap tools and
+the sysctl drop-in are the target shape, the same no-dialect status
+§ "Kernel hardening" has:
+
+```bash
+# SIZE_MIB from the rule + headroom guard; SWAPPINESS=10 on this path.
+# The file-creation idiom itself is per-filesystem — see Observed dialects.
+sudo install -m 0600 /dev/null /swapfile        # empty, root-owned, before any NOCOW flag
+# <creation idiom: allocate SIZE_MIB hole-free (or the filesystem's own command)>
+sudo mkswap /swapfile
+sudo swapon /swapfile
+grep -q '^/swapfile ' /etc/fstab \
+  || printf '/swapfile none swap sw 0 0\n' | sudo tee -a /etc/fstab
+sudo systemctl daemon-reload
+sudo findmnt --verify
+```
+
+The swappiness pin, written on **both** paths (on adoption it holds the
+as-found value):
+
+```bash
+printf '%s\n' '# Written by /bootstrap-node — managed by drydocc' \
+  "vm.swappiness = ${SWAPPINESS}" \
+  | sudo install -m 0644 /dev/stdin /etc/sysctl.d/99-drydocc-swap.conf
+sudo sysctl --system >/dev/null
+```
+
+The drop-in is drydocc's own file, rewritten whole, so re-running is
+idempotent. It shares no key with `90-drydocc-hardening.conf` (§ "Kernel
+hardening") or `99-drydocc-unprivileged-ports.conf` (`podman-quadlets`
+§ "Privileged ports"). `sysctl --system` re-applies every drop-in in boot
+order, so the read-back proves the value a reboot would give.
+
+**Verification.** All of it, every time:
+
+- `swapon --show` lists the recorded device at the recorded size.
+- The fstab entry reads back and `findmnt --verify` passes (or the
+  compressed-RAM device's owning unit is enabled) — persistence, not just
+  presence.
+- `sysctl -n vm.swappiness` equals the recorded value after
+  `sysctl --system`. A different read-back means a later drop-in overrides
+  it; find it with the service manager's own config listing
+  (`systemd-analyze cat-config sysctl.d`) and resolve it with the admin.
+- A fresh `SwapTotal` read (`awk '/^SwapTotal:/{print int($2/1024)}'
+  /proc/meminfo`) matches `swap.size_mb`.
+
+Do not proceed on an unverified derivation. A filesystem that refuses the
+swap file is a refusal with the failing check stated, not a silent skip.
+
+**Record.** `hardening.swap: enabled` (or `disabled` + the journaled reason
+on opt-out), the `swap:` block (kind, device, size_mb, swappiness, source),
+and `hardware.swap_mb` refreshed from the fresh `SwapTotal` read — journaled
+as drydocc-caused, not box-replacement drift (`conventions` skill's
+`references/node-profile.md`). Journal the decision answer and the creation
+idiom that verified. Append the verified idiom to Observed dialects below.
+
+#### Observed dialects — evidence, not the supported list
+
+The xfs row below was verified by the `swap-baseline` lab run (2026-12-19):
+the issue #85 fork practice — `fallocate`, then the generic half above —
+re-verified on a Fedora 44 x86_64 lab VM whose root filesystem is xfs. The
+issue's four cloud nodes reported the same idiom on ext4-family roots; an
+ext4 row lands when a run verifies one. Copy-on-write filesystems need their
+NOCOW-before-write or dedicated-creation row before reuse. The adoption path
+(record as found, pin the as-found swappiness, never resize) was verified on
+a zram carrier by lab run `swap-baseline-585110` (2026-12-19).
+
+| FSTYPE | creation idiom | verified on | date |
+|---|---|---|---|
+| xfs | `sudo install -m 0600 /dev/null /swapfile && sudo fallocate -l <size>M /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile`, then the generic half above | lab, Fedora 44 x86_64 (`swap-baseline` run 4176df) | 2026-12-19 |
 
 ## Firewall
 

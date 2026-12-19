@@ -89,6 +89,7 @@ question. Ids defined so far:
 | `bootstrap.source` | bootstrap-node · 4 | `running` \| `vm` |
 | `bootstrap.initial-connection` | bootstrap-node · 13 | `from-overlay` — use `nodes.<node>.initial` and `DOCCAP_ROOT_PW` |
 | `bootstrap.key-source` | bootstrap-node · 17 | `generate` \| `import` |
+| `bootstrap.swap` | bootstrap-node · 23a | `provision` (the derived size) \| `skip` (deliberate opt-out) \| a size, e.g. `1GiB` — asked only when the box has no active swap |
 | `bootstrap.fork-key-registered` | bootstrap-node · 30 | `lab-remote` — no deploy key exists to register (§ "Lab remote") |
 | `create-use-case.continue-over-ssh` | create-use-case · 1b | `yes` \| `no` |
 | `apply-use-case.continue-over-ssh` | apply-use-case · 1b | `yes` \| `no` |

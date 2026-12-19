@@ -279,7 +279,11 @@ Rules:
   `MemoryMax=` the hard one (OOM-kill inside the cgroup beyond it), and
   `MemorySwapMax=0` keeps the container out of swap entirely — so on a node
   sized so the declared limits sum below physical RAM, a burst degrades
-  predictably instead of swapping the host.
+  predictably instead of swapping the host. `memory_swap_max` presupposes
+  host swap exists: the baseline establishes it
+  (`bootstrap-node/references/hardening-recipes.md` § "Host swap") and
+  `node.yaml:hardening.swap` records it; `/apply-use-case` advises when a
+  doc relies on it on a node recorded without swap.
 - **Validation** (`/apply-use-case` and `/modify-use-case` refuse a document
   that breaks one, naming the container and the key; `/audit-use-case`
   reports it as a static invariant):

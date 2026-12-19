@@ -148,7 +148,10 @@ trap write_meta EXIT
 
 # Preflight: the key works, the account is past the 50-requests/day free tier, and
 # the chain is cut to the models OpenRouter still serves with tool calling.
-key=$(pi auth print-api-key --provider openrouter 2>/dev/null) || {
+# An OAuth-only pi login has no printable API key; OPENROUTER_API_KEY in the
+# environment stands in for it (the header's contract).
+key=$(pi auth print-api-key --provider openrouter 2>/dev/null) || key="${OPENROUTER_API_KEY:-}"
+[ -n "$key" ] || {
   say "no OpenRouter key — /login openrouter in pi, or set OPENROUTER_API_KEY"; exit 75; }
 acct=$(curl -fsS -m 30 -H @- "$base_url/key" <<<"Authorization: Bearer $key" 2>>"$errlog") || {
   say "OpenRouter rejected the key or is unreachable ($base_url/key)"; exit 75; }

@@ -29,8 +29,10 @@ the same day; that is the design, not a compromise.
     — the target node is the **positional first argument** (required in client
     mode; `node-context` refuses without it).
   - `--report-only` assesses and reports, then stops; it writes no node state
-    and no manifest, and never renders or enables the timer. This is the safe
-    first invocation on any node.
+    and no manifest, and never renders or enables the timer. The journal
+    entry is still written and committed — report-only is a run, and every
+    run journals (`outcome: dry-run`). This is the safe first invocation on
+    any node.
   - `--only <id,…>` restricts the run to those posture ids. Ids not in the
     catalog are refused by name.
   - `--setup` discards the on-node automation and re-renders it. It never edits
@@ -288,7 +290,7 @@ Maintenance posture for vps-fra-01 — last sweep 2026-08-14 (30 days ago)
 | resources-within-baseline         | report | DRIFT   | nextcloud-app memory +9%/day, R² 0.93  | none    | none     |
 | logs-within-baseline              | report | OK      | 2 use-cases in baseline; 1 re-baselining | none  | none     |
 | resource-drain-current            | report | OK      | KPI 62%, memory-bound; 3/5 containers bounded | none | none    |
-| node-hardening-holds              | report | OK      | firewall, fail2ban, sshd, kernel hold  | none    | none     |
+| node-hardening-holds              | report | OK      | firewall, fail2ban, sshd, kernel, swap | none    | none     |
 | access-reviewed                   | report | OK      | root only at UID 0; 1 key holder       | none    | none     |
 | privileged-files-within-baseline  | report | OK      | 31 setuid/setgid, none new             | none    | none     |
 | persistence-reviewed              | report | DRIFT   | 1 system timer not seen before         | none    | none     |

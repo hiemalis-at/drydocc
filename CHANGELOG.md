@@ -8,6 +8,46 @@ version is 0, a minor release may change conventions or the command surface.
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-19
+
+### Commands
+
+- **Nodes get a host swap safety net.** Small cloud images often ship with
+  no swap at all, leaving a JVM or a PHP pool next to a database with no OOM
+  safety net. `/bootstrap-node` now establishes swap on a swapless box: a
+  swap file sized half of RAM, capped at 8 GiB, persisted across reboot,
+  with `vm.swappiness = 10` pinned in its own sysctl drop-in — a safety net
+  that does not compete with the page cache. Existing swap (including a
+  compressed-RAM device) is recorded exactly as found, never resized and
+  never doubled with a second carrier. The admin can decline: a deliberate
+  opt-out is recorded as `hardening.swap: disabled` with its reason, and a
+  filesystem that cannot carry a verified swap file is a stated refusal, not
+  a silent skip. `/onboard-node` adopts existing swap the same way, and
+  `/rebuild-node` replays swap through bootstrap like every other baseline
+  item — the ad-hoc manual journal entries forks wrote for swap are no
+  longer needed.
+- **Swap drift is detected.** `/node-maintenance`'s `node-hardening-holds`
+  item now checks swap too: active, persisted, and matching the recorded
+  kind, device, size and swappiness. A swap file dropped from the boot mount
+  table, or swappiness reset by a release upgrade, is reported as drift with
+  the `/bootstrap-node <node>` invocation that repairs it; a recorded
+  opt-out is honored, not reported.
+- **`memory_swap_max` warns when the host has no swap.** `/apply-use-case`
+  prints an advisory — never a refusal — when a document declares
+  `resources.memory_swap_max` on a node recorded without swap, naming the
+  containers and pointing at the bootstrap re-run that establishes it.
+
+### Guidance and conventions
+
+- The node profile gains `hardening.swap` (`enabled | disabled | unknown`)
+  and a box-bound `swap:` block recording the carrier's kind, device,
+  `size_mb`, `swappiness` and whether drydocc provisioned or adopted it.
+  Profiles written before this release read the field as `unknown`; the next
+  `/bootstrap-node` audit-&-repair run probes and establishes it, so older
+  nodes catch up on their own. A `hardware.swap_mb` difference is swap
+  drift, not box-replacement evidence — the swap item accounts for it and
+  refreshes the value.
+
 ## [0.8.2] - 2026-12-19
 
 ### Commands
