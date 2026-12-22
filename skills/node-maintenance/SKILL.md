@@ -214,10 +214,13 @@ the same day; that is the design, not a compromise.
    it depends on is not noise. Without either, the timer stays rendered but
    disabled. `--setup` purges and re-renders first.
 
-   Render the telemetry sampler per § "Telemetry sampling" when either
-   telemetry item is not `off` and at least one active use-case declares
-   containers, and enable it once the admin has accepted it in this run
-   `[decision: maintenance.enable-sampler]`.
+   Render or refresh the telemetry sampler per § "Telemetry sampling" when
+   either telemetry item is not `off` and at least one active use-case
+   declares containers — re-rendering whenever the active container set,
+   sampling interval, or the script's `# drydocc-contract:` marker differs
+   from the current contract (moving pre-v3 samples files aside on an upgrade
+   across the memory-metric change). Enable it once the admin has accepted it
+   in this run `[decision: maintenance.enable-sampler]`.
    Sampling is read-only, so it has no promotion gate. Purge it when both items
    are `off` or nothing is left to sample.
 

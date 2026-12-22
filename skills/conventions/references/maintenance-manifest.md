@@ -214,9 +214,10 @@ them makes the node lie about itself.
 - **`automation_rendered_commit`** — Short SHA of the manifest state the
   on-node service and timer were last rendered from. When the merged manifest
   no longer matches this, the live automation is stale and the next run
-  re-renders it — as it is when the script's `# drydocc-contract:` marker
-  differs from the render contract's current version. Same mechanism as the
-  backup manifest's field of the same name.
+  re-renders it — as it is when either the maintenance sweep script's or the
+  telemetry sampler script's `# drydocc-contract:` marker differs from the
+  render contract's current version. Same mechanism as the backup manifest's
+  field of the same name.
 - **`last_maintenance`** — ISO-8601 UTC timestamp of the most recent
   *journaled* run (interactive, or an unattended run caught up from the run
   log). `null` until the first run completes.

@@ -196,7 +196,7 @@ Keys the probe emits:
 | `reboot_required` | `yes` / `no` / `unknown` | `os-packages-current` |
 | `packages` | count of pending updates, or `no-probe` | `os-packages-current` |
 | `image:<ref>` | local digest of that pinned reference | `container-images-current` |
-| `unit:<name>` | `active` / `failed` / `inactive` | restart targeting |
+| `unit:<name>` | `active` / `failed` / `inactive` / `absent` | restart targeting; `resources-within-baseline` (`restart-or-oom` dead-unit check for non-oneshot containers) |
 | `jlog_user_bytes` | disk used by the user journal | `logs-bounded` |
 | `jlog_system_bytes` | disk used by the system journal | `logs-bounded` |
 | `jlog_user_oldest` | epoch seconds of the oldest entry the user journal still holds, or `empty` | `logs-bounded` retention audit |
@@ -210,6 +210,9 @@ Keys the probe emits:
 | `fact:<key>` | re-probed `system_facts` value | `node-facts-fresh` |
 | `tsamples:<slug>` | `<line count>\|<newest sample epoch>`, or `absent` | both telemetry items |
 | `telemetry_timer` | `active` / `inactive` / `absent` | both telemetry items |
+| `juser_readable` | `yes` / `empty` / `unreadable` | `resources-within-baseline` (`restart-or-oom` source health) |
+| `urestarts:<unit>` | count of automatic-restart events (`MESSAGE_ID=5eb03494b6584870a536b337290809b3`, exact `USER_UNIT`) since the last sweep, or `no-probe` | `resources-within-baseline` (`restart-or-oom`) |
+| `uooms:<unit>` | count of OOM-kill events (`MESSAGE_ID=fe6faa94e7774663a0da52717891d8ef`, exact `USER_UNIT`) since the last sweep, or `no-probe` | `resources-within-baseline` (`restart-or-oom`) |
 | `mem_total_kb` | `MemTotal` from `/proc/meminfo`, kB | `resource-drain-current` |
 | `mem_available_kb` | `MemAvailable` from `/proc/meminfo`, kB | `resource-drain-current` |
 | `loadavg1` | the 1-minute load average from `/proc/loadavg` | `resource-drain-current` |
@@ -1011,23 +1014,49 @@ builds things turns the item `off` with a `note`.
 
 ## Telemetry sampling
 
-No dialect: podman, journald, and systemd timers are target shape. The only
-derivation is which `podman stats` template fields yield raw numbers on this
-node's podman, and that is verified on first render (below).
+**Goal.** Every declared container's CPU, non-reclaimable memory, memory
+limit, writable layer, automatic restarts, OOM kills, and log warning/error
+counts are sampled on schedule without storing log content. `mem_bytes`
+measures only the container's own non-reclaimable memory and does not move
+when only reclaimable file cache moves; automatic restarts and OOM kills of
+quadlet containers are captured from the user service manager's journal rather
+than lost when `--rm` removes a restarted container.
+
+**Fact.** `system_facts.service_manager: systemd` (hard gate for user timers
+and the user journal) and unified cgroup v2 (`memory.stat` under
+`/sys/fs/cgroup<State.CgroupPath>`). No distro dialect selects here: podman,
+journald, systemd timers, and cgroup v2 are target shape. The only per-node
+derivation is confirming which `podman stats` template fields yield raw
+numbers for CPU and memory limit on this node's podman, verified on first
+render (below).
 
 The sampler is a **one-shot timer, not a daemon**. Rendered on-node only,
 never committed. Its state (`telemetry/`, `telemetry.lock`) is brought up per
 § "Rendering the automation" before the first render — the sampler renders
 independently of the sweep but shares that bring-up.
 
-- **Script** — `~/.config/drydocc/telemetry.sh`. Takes a lock
-  (`/var/lib/drydocc/telemetry.lock`, `flock -n`), reads the previous sample
-  time from `/var/lib/drydocc/telemetry/last`, and for each active use-case
-  whose `telemetry.enabled` is not `false`, for each declared container,
-  appends one line to `/var/lib/drydocc/telemetry/<slug>.samples`:
+- **Script** — `~/.config/drydocc/telemetry.sh`. Its header carries the
+  render-contract marker `# drydocc-contract: 3` — bump the number whenever
+  this render contract changes; a script whose marker differs, or is absent,
+  is stale.
+
+  **Upgrade across the memory-metric change (pre-v3 → v3):** if
+  `~/.config/drydocc/telemetry.sh` already exists with a `# drydocc-contract:`
+  older than `3` (or absent), move each existing
+  `/var/lib/drydocc/telemetry/<slug>.samples` aside to
+  `<slug>.samples.pre-v3-<ts>` before enabling the new script so old
+  cgroup-total samples never mix into a new non-reclaimable baseline window.
+  On a fresh node where `telemetry.sh` does not yet exist, leave any existing
+  files untouched.
+
+  The script takes a lock (`/var/lib/drydocc/telemetry.lock`, `flock -n`),
+  reads the previous sample time from `/var/lib/drydocc/telemetry/last`, and
+  for each active use-case whose `telemetry.enabled` is not `false`, for each
+  declared container, appends one line to
+  `/var/lib/drydocc/telemetry/<slug>.samples`:
 
   ```
-  <epoch>|<container>|<cpu_pct>|<mem_bytes>|<mem_limit_bytes>|<wlayer_bytes>|<restart_count>|<oom_killed 0|1>|<warn_n>|<err_n>
+  <epoch>|<container>|<cpu_pct>|<mem_bytes>|<mem_limit_bytes>|<wlayer_bytes>|<restart_count>|<oom_killed>|<warn_n>|<err_n>
   ```
 
   A field that could not be read is `-`, never `0`: a stopped container has no
@@ -1036,17 +1065,61 @@ independently of the sweep but shares that bring-up.
   The readings:
 
   ```bash
-  podman stats --no-stream --no-reset --format '{{.Name}}|{{.ContainerStats.CPU}}|{{.ContainerStats.MemUsage}}|{{.ContainerStats.MemLimit}}' <container…>
+  # CPU percent and memory limit (raw numbers — NOT .ContainerStats.MemUsage,
+  # which includes reclaimable file-backed page cache)
+  podman stats --no-stream --no-reset --format '{{.Name}}|{{.ContainerStats.CPU}}|{{.ContainerStats.MemLimit}}' <container…>
+
+  # Non-reclaimable memory from the container's unified cgroup memory.stat
+  # (excludes reclaimable file cache / file_mapped and slab_reclaimable;
+  # includes anon, shmem/tmpfs, and unreclaimable kernel allocations)
+  cg_pid=$(podman inspect --format '{{.State.CgroupPath}}|{{.State.Pid}}' <container> 2>/dev/null || true)
+  cg="${cg_pid%%|*}"; pid="${cg_pid#*|}"
+  [ -n "$cg" ] || [ -z "$pid" ] || [ "$pid" = "0" ] || \
+    cg=$(awk -F: '$1=="0"{print $3; exit}' "/proc/${pid}/cgroup" 2>/dev/null || true)
+  mem_bytes=$([ -n "$cg" ] && [ -r "/sys/fs/cgroup${cg}/memory.stat" ] && \
+    awk '$1=="anon"||$1=="shmem"||$1=="slab_unreclaimable"||$1=="kernel_stack"||$1=="pagetables"||$1=="sock"{s+=$2} END{if (NR) print s; else print "-"}' "/sys/fs/cgroup${cg}/memory.stat" || echo "-")
+
+  # Writable layer size (.Size.rwSize)
   podman ps --all --size --format json --filter name=^<container>$
+
+  # Automatic restarts and OOM kills since <prev_epoch>:
+  # - Quadlet-managed containers (recognised by ~/.config/containers/systemd/<container>.container;
+  #   do NOT use podman ps {{index .Labels "…"}}, which fails on podman 6.2):
+  #   read from the user manager's journal by standard MESSAGE_ID, exact-matched on USER_UNIT.
+  journalctl --user --since "@<prev_epoch>" MESSAGE_ID=5eb03494b6584870a536b337290809b3 --no-pager -q -o cat --output-fields=USER_UNIT \
+    | awk -v u="<unit>" '$0==u{n++} END{print n+0}'
+  journalctl --user --since "@<prev_epoch>" MESSAGE_ID=fe6faa94e7774663a0da52717891d8ef --no-pager -q -o cat --output-fields=USER_UNIT \
+    | awk -v u="<unit>" '$0==u{n++} END{print n+0}'
+  # - Unitless containers (no ~/.config/containers/systemd/<container>.container):
+  #   podman restarts them itself, so podman inspect carries the counters.
   podman inspect --format '{{.RestartCount}}|{{.State.OOMKilled}}' <container>
+
+  # Warning and error line counts (counted and discarded — never stored)
   journalctl --user -u <unit> --since "@<prev_epoch>" -p warning --output=cat --quiet | wc -l
   journalctl --user -u <unit> --since "@<prev_epoch>" -p err     --output=cat --quiet | wc -l
   ```
 
   The top-level `{{.MemUsage}}` and `{{.CPUPerc}}` template fields are
   formatted for people (`30.43MB / 33.56GB`, `0.73%`); the
-  `{{.ContainerStats.…}}` fields are the raw numbers. `wlayer_bytes` is
-  `.Size.rwSize` from the `ps` JSON.
+  `{{.ContainerStats.…}}` fields are the raw numbers. `{{.ContainerStats.MemUsage}}`
+  is **not** used for `mem_bytes` because it is the cgroup total including
+  reclaimable file-backed page cache (`file` / `file_mapped`), which settles
+  on a different plateau after every restart. `wlayer_bytes` is `.Size.rwSize`
+  from the `ps` JSON.
+
+  For quadlet containers, quadlet units run `podman run --rm --replace` and
+  systemd performs the restarting, so `podman inspect`'s `RestartCount` is
+  always `0` and `OOMKilled` disappears with the removed container. Fields 7
+  and 8 therefore record the **per-interval counts** of user-journal events
+  since `<prev_epoch>` (`MESSAGE_ID=5eb03494b6584870a536b337290809b3` for
+  scheduled automatic restarts; `MESSAGE_ID=fe6faa94e7774663a0da52717891d8ef`
+  for OOM kills in the unit), exact-matched on `USER_UNIT=<unit>` — exact
+  matching is mandatory because OOM events are also logged for parent slices.
+  A manual stop or restart logs neither event, so `consistency: stop` backups
+  and manual restarts produce `0`. If `journalctl --user` exits non-zero,
+  emit `-` for fields 7 and 8 (never `0`). For containers without a
+  `.container` quadlet file, fields 7 and 8 carry `podman inspect`'s
+  cumulative `RestartCount` and `OOMKilled` (`1`/`0`).
 
   `-p warning` includes everything more severe, so `warn_n` is the first
   count minus the second. `<unit>` is the container's quadlet-generated
@@ -1082,18 +1155,39 @@ systemctl --user daemon-reload
 then `dd_hb_disarm telemetry`. Samples files are left in place; they are data,
 and `logs-bounded` bounds them.
 
-**Verification (first render on a node).** Run the service once by hand, then
-compare the line it appended against `podman stats --no-stream` for the same
-container: `mem_bytes` must be an integer number of bytes within a few percent
-of the human-readable figure, and `cpu_pct` a bare number. If the template
-yields unit-suffixed strings on this podman, the derivation is wrong — fix the
-format fields before enabling the timer, and record what worked below.
+**Verification.** Run both checks on first render (or after a render-contract
+upgrade):
 
-### Observed podman template fields — evidence, not the supported list
+1. **Non-reclaimable `mem_bytes` and cache invariance.** Run
+   `systemctl --user start drydocc-telemetry.service` once by hand. Confirm
+   the appended line's `mem_bytes` is a bare integer matching the container's
+   `memory.stat` non-reclaimable sum (`anon + shmem + slab_unreclaimable +
+   kernel_stack + pagetables + sock` — **not** `podman stats` MemUsage) and
+   `cpu_pct` is a bare number. Then shift reclaimable file cache (read files
+   inside a running container, restart a quiet container, or drop caches on a
+   quiet box) and re-sample: `mem_bytes` stays within a few percent of the
+   `memory.stat` non-reclaimable sum while `podman stats` MemUsage moves with
+   `file` page cache. If a template field yields a unit-suffixed string on
+   this podman, fix the format before enabling the timer.
+2. **Real crash and OOM detection (never synthetic sample lines alone).**
+   Verify `restart-or-oom` against real events: a throwaway quadlet container
+   (`Restart=always`) that exits non-zero and one that exceeds a tight
+   `MemoryMax` (e.g. `32M`) are both reported as critical findings by the
+   journal query / sweep, while a healthy container restarted by hand
+   (`systemctl --user restart <unit>`) is not. Clean up the throwaway
+   quadlets afterwards. Synthetic sample lines do not prove detection,
+   because they carry values podman never produces for `--rm` quadlets.
 
-| podman version | stats fields that yield raw numbers | verified on |
-|---|---|---|
-| 5.8.4 | `.ContainerStats.CPU` (float percent), `.ContainerStats.MemUsage` and `.ContainerStats.MemLimit` (integer bytes); **not** `.MemUsage`/`.MemUsageBytes`/`.CPUPerc`, which are human-formatted | commissioning client (WSL2), 2026-09-13 — re-verify on each node's first render |
+**Record.** Journal the render and verification; when a new podman, cgroup, or
+systemd version is verified, append what worked to Observed dialects below.
+
+### Observed dialects — evidence, not the supported list
+
+| component / version | verified reading | notes | verified on | date |
+|---|---|---|---|---|
+| podman 5.8.4 (rootless) | `.ContainerStats.CPU` (float percent), `.ContainerStats.MemLimit` (integer bytes); **not** `.MemUsage`/`.CPUPerc` (human-formatted) and **not** `.ContainerStats.MemUsage` (includes reclaimable file cache) | — | commissioning client (WSL2) | 2026-09-13 |
+| podman 5.7 / 5.8 / 6.2 + cgroup v2 (`memory.stat`) | `podman inspect --format '{{.State.CgroupPath}}'` → `/sys/fs/cgroup<path>/memory.stat` (`anon`, `shmem`, `slab_unreclaimable`, `kernel_stack`, `pagetables`, `sock`) | on podman 6.2, `podman ps` template `{{index .Labels "…"}}` fails; identify quadlet containers by `~/.config/containers/systemd/<container>.container` instead | rootless nodes (x86_64 and aarch64) | 2026-12 |
+| systemd 259 / 262 (user journal) | `journalctl --user --since "@<epoch>" MESSAGE_ID=<id> --no-pager -q -o cat --output-fields=USER_UNIT` for `5eb03494b6584870a536b337290809b3` (automatic restart) and `fe6faa94e7774663a0da52717891d8ef` (OOM kill) | exact match on `USER_UNIT` required (OOM also logs parent slices); manual stop/restart logs neither | five rootless nodes (real crash & OOM tests) | 2026-12 |
 
 ---
 
@@ -1137,9 +1231,10 @@ awk -F'|' -v c="<container>" -v from="<epoch>" '$2==c && $1>=from && $4!="-" {pr
   | sort -n | awk '{v[NR]=$1} END {if (NR) {i=int(NR*0.95+0.5); if (i<1) i=1; print v[i]}}'
 ```
 
-Record `commit` (short `HEAD`), the window bounds, the retained count, and
-each container's current image digest (`podman inspect --format
-'{{.ImageDigest}}'`). Write them to `telemetry.baseline` — statistics only.
+Record `commit` (short `HEAD`), `metric_version: 2`, the window bounds, the
+retained count, and each container's current image digest (`podman inspect
+--format '{{.ImageDigest}}'`). Write them to `telemetry.baseline` —
+statistics only.
 
 **Verification.** Recompute one container's `mem_bytes` p95 with the snippet
 above over the recorded window and confirm it equals the value about to be
@@ -1154,6 +1249,11 @@ new one once enough post-change history exists.
 
 - `<slug>.md:last_applied_commit` is newer than `baseline.commit` — the
   declaration changed; last month's normal described a different service.
+- `baseline.metric_version` is absent or differs from the current sampler
+  metric version (`2`) — the sampler metric changed (e.g. non-reclaimable
+  memory replacing cgroup total); report *"re-baselining since sampler metric
+  changed"* and build a fresh baseline from post-change samples rather than
+  comparing incompatible metrics.
 - A container's image digest differs from `baseline.image_digests`.
 - `<slug>.backup.yaml:last_restore` (a live restore) is newer than
   `baseline.established`.
@@ -1171,12 +1271,21 @@ never is.
 
 | rule | fires when | severity |
 |---|---|---|
-| `mem-over-baseline` | last-24h p95 of `mem_bytes` > baseline p95 × `mem_factor`, **and** ≥ 25% of last-24h samples exceed that line | warn |
-| `mem-growth` | daily-p50 `mem_bytes` trend ≥ `min_pct_per_day` of the window mean, fit R² ≥ `min_r2`, over ≥ 3 days, with no `restart_count` increase in between | warn; **critical** when the trend reaches `mem_limit_bytes` within 7 days |
+| `mem-over-baseline` | last-24h p95 of non-reclaimable `mem_bytes` > baseline p95 × `mem_factor`, **and** ≥ 25% of last-24h samples exceed that line | warn |
+| `mem-growth` | daily-p50 non-reclaimable `mem_bytes` trend ≥ `min_pct_per_day` of the window mean, fit R² ≥ `min_r2`, over ≥ 3 days, with no restart or OOM event in between (for quadlet containers, field 7 `> 0` or field 8 `> 0` on any sample in the trend window; for unitless containers, field 7 rose or field 8 is `1`) | warn; **critical** when the trend reaches `mem_limit_bytes` within 7 days |
 | `cpu-sustained` | last-24h **p50** of `cpu_pct` > baseline p95 × `cpu_factor` | warn |
 | `log-errors` | last-24h `err_n` sum > max(baseline `err_per_day` p95 × `log_factor`, `log_floor`) | warn |
-| `restart-or-oom` | `restart_count` rose, or `oom_killed` is `1`, since the last sweep | critical — needs no baseline |
+| `restart-or-oom` | **quadlet containers:** ≥ 1 automatic restart (`MESSAGE_ID=5eb03494b6584870a536b337290809b3`) or ≥ 1 OOM kill (`MESSAGE_ID=fe6faa94e7774663a0da52717891d8ef`) in the user journal exact-matched on `USER_UNIT=<container>.service` since the last sweep, **or** a declared non-oneshot container's unit is `failed`, `inactive`, or absent (`oneshot: true` containers are excluded from the dead-unit check); **unitless containers** (no `~/.config/containers/systemd/<container>.container`): `RestartCount` rose or `OOMKilled` is `true` since the last sweep | critical — needs no baseline |
 | `wlayer-growth` | `wlayer_bytes` trend is positive with R² ≥ `min_r2` over the window | reported and handed to `/audit-use-case <slug>` |
+
+**Unreadable source is a finding, never `OK`.** When active use-cases declare
+containers, if `journalctl --user` fails or returns an empty user journal, or
+if zero declared quadlet units are found on the node,
+`resources-within-baseline` reports `DRIFT` naming the unreadable or empty
+source (and writes an evidence tail in unattended runs) — never `OK`. A manual
+`systemctl --user stop` or `restart` (including backups with
+`consistency: stop`) logs neither `MESSAGE_ID` and causes no `restart-or-oom`
+finding, provided the unit is back `active` by sweep time.
 
 `resources-within-baseline` owns the memory, CPU, restart, and writable-layer
 rules; `logs-within-baseline` owns `log-errors`. Defaults for every factor are
@@ -1193,8 +1302,9 @@ awk -F'|' '{n++; x+=$1; y+=$2; xx+=$1*$1; yy+=$2*$2; xy+=$1*$2}
 ```
 
 Every finding states the numbers it was decided on — baseline figure,
-current figure, factor — so the admin can check the judgement rather than
-trust it:
+current figure, factor (and, when a memory finding fires during an interactive
+run, the container's live `memory.stat` `anon`/`shmem`/`file` split where
+readable) — so the admin can check the judgement rather than trust it:
 
 ```
 nextcloud-app  mem-growth  +9.1%/day (R² 0.93, 4 days)  412 MB → 560 MB; limit 2 GB reached in ~9 days
@@ -1468,7 +1578,7 @@ appends its run-log line (§ "Run log").
 - **Script** — `~/.config/drydocc/maintenance.sh`: runs the assessment probe,
   appends its findings to the run log, and executes **only** the items the
   merged manifest marks `auto`. Its header carries the render-contract
-  marker `# drydocc-contract: 2` — bump the number whenever this render
+  marker `# drydocc-contract: 3` — bump the number whenever this render
   contract changes; a script whose marker differs, or is absent, is stale.
   It takes a lock so two sweeps cannot overlap:
 
@@ -1483,8 +1593,19 @@ appends its run-log line (§ "Run log").
 
   It evaluates the telemetry items against thresholds **frozen into the
   script at render time** — each container's baseline p95 multiplied by its
-  factor — using the same computations as § "Baselines and anomalies". It
-  keeps the set of open telemetry findings in
+  factor — using the same computations as § "Baselines and anomalies". For
+  `restart-or-oom`, it captures `sweep_start=$(date +%s)` before querying,
+  reads the previous sweep epoch from `/var/lib/drydocc/telemetry/last-sweep`
+  (inside `/var/lib/drydocc/telemetry/`, already `doccap`-owned from bring-up;
+  fallback `sweep_start - max(86400, sweep_interval_seconds)` on first run),
+  queries `journalctl --user --since "@<last_sweep>"` for both standard
+  `MESSAGE_ID`s exact-matched on each declared quadlet's `USER_UNIT`, checks
+  live unit state (`failed`/`inactive`/absent) for every declared non-oneshot
+  container, falls back to `podman inspect` only for unitless containers (no
+  `.container` file), treats an unreadable/empty user journal or zero found
+  quadlet units as a `DRIFT` finding with an evidence tail (never `OK`), and
+  writes `sweep_start` back to `/var/lib/drydocc/telemetry/last-sweep` at the
+  end of the check. It keeps the set of open telemetry findings in
   `/var/lib/drydocc/telemetry/findings.state` and publishes only when that set
   changes. Because the thresholds are frozen, a re-based or newly established
   baseline makes the automation stale exactly as a manifest change does.
@@ -1591,9 +1712,10 @@ purpose.
 
 "Stale" for this automation means the merged manifest has changed since
 `automation_rendered_commit`, any active use-case's `telemetry.baseline` has
-changed since then, or the script's `# drydocc-contract:` marker differs from
-this file's current contract version. The marker is what delivers a changed
-render contract to a node whose manifest never changed.
+changed since then, or either `maintenance.sh`'s or `telemetry.sh`'s
+`# drydocc-contract:` marker differs from this file's current contract
+version. The marker is what delivers a changed render contract to a node
+whose manifest never changed.
 
 The timer is rendered during an interactive run and **enabled** when
 `verified_auto` is non-empty **or** notification is set up and at least one

@@ -8,6 +8,45 @@ version is 0, a minor release may change conventions or the command surface.
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-22
+
+### Commands
+
+- **Telemetry `mem_bytes` now measures non-reclaimable memory, not file cache.**
+  `podman stats` `MemUsage` includes reclaimable file-backed page cache (such
+  as mapped binary pages), which settles on a different plateau after every
+  routine restart and falsely tripped `mem-over-baseline` on healthy
+  containers. `/node-maintenance`'s telemetry sampler now reads each
+  container's unified cgroup `memory.stat` directly and sums non-reclaimable
+  memory (`anon`, `shmem`, `slab_unreclaimable`, `kernel_stack`, `pagetables`,
+  `sock`). OOM-proximity trends in `mem-growth` compare the same figure against
+  `mem_limit_bytes`. Upgrading an existing sampler moves pre-v3 `.samples`
+  files aside so old cgroup-total readings never mix into a fresh baseline.
+- **`restart-or-oom` and `mem-growth` now detect quadlet crashes and OOM kills.**
+  Quadlet units run `podman run --rm --replace` with systemd restarting the
+  unit, so podman's `RestartCount` was always `0` and `OOMKilled` vanished with
+  the removed container. `/node-maintenance` now reads automatic-restart and
+  OOM-kill events from the user service manager's journal by standard
+  `MESSAGE_ID` exact-matched on `USER_UNIT` (manual stops and `consistency:
+  stop` backups log neither), reports any declared non-oneshot container whose
+  unit is `failed`, `inactive`, or absent, falls back to `podman inspect` only
+  for unitless containers (recognised by a missing `.container` quadlet file
+  rather than `podman ps` label templates), populates sampler fields 7–8 with
+  per-interval journal event counts to repair `mem-growth`'s restart guard,
+  and treats an unreadable or empty user journal or missing quadlet discovery
+  as a `DRIFT` finding rather than `OK`. Both `maintenance.sh` and
+  `telemetry.sh` bump their `# drydocc-contract:` marker to `3`, so existing
+  nodes re-render both scripts automatically on their next `/node-maintenance`
+  run.
+
+### Guidance and conventions
+
+- `<slug>.audit.yaml` gains an optional `telemetry.baseline.metric_version`
+  field (currently `2`; absent baselines read as `1`). Existing baselines
+  without it automatically report *"re-baselining since sampler metric
+  changed"* and rebuild once from post-upgrade samples instead of raising
+  false findings across incompatible metrics.
+
 ## [0.8.3] - 2026-12-19
 
 ### Commands

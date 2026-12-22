@@ -64,6 +64,7 @@ telemetry:
   baseline:
     established: 2026-09-05T04:30:00Z
     commit: a501e0b
+    metric_version: 2
     window_start: 2026-08-29T04:30:00Z
     window_end: 2026-09-05T04:30:00Z
     samples: 612
@@ -176,11 +177,21 @@ Written by `/node-maintenance`:
   - **`commit`** — Short SHA of `HEAD` when it was established. If
     `<slug>.md:last_applied_commit` is newer, the baseline is **stale** and is
     rebuilt, never compared against.
+  - **`metric_version`** — Integer version of the sampler's metric definitions
+    (currently `2`; absent on older baselines, treated as `1`). If a
+    baseline's `metric_version` differs from the current sampler's, the
+    baseline is **stale** and re-baselined rather than compared against an
+    incompatible metric.
   - **`samples`** — Retained sample count after exclusions.
   - **`image_digests`** — Map of container → image digest at establishment.
     A differing digest makes the baseline stale.
   - **`containers.<name>`** — Statistics only: `mem_bytes` and `cpu_pct` as
     `{p50, p95, max}`; `warn_per_day` and `err_per_day` as `{p50, p95}`.
+    `mem_bytes` measures the container's own **non-reclaimable** memory
+    (anonymous memory, shared memory / tmpfs, and unreclaimable kernel
+    allocations — excluding reclaimable file-backed page cache and
+    reclaimable slab), so file-cache plateaus after routine restarts do not
+    distort baselines or OOM-proximity trends.
 
 Never in this block: a log line, an excerpt, or anything derived from log
 *content*. The sampler counts lines by priority and discards them.
