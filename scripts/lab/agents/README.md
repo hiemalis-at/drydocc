@@ -12,6 +12,7 @@ here; nothing else in the lab, and nothing in a skill, changes.
 | `claude.sh` | Claude Code (`claude -p`) | paid | `~/.claude/.credentials.json` | every lab scenario |
 | `vibe.sh` | Mistral Vibe (`vibe -p`) | paid | `~/.vibe/.env` linked; OIDC token files (`oidc_tokens.json`, `auth_mechanism.json`) copied | `whoami` |
 | `pi.sh` | pi (`pi --mode json`) on OpenRouter | free by default; paid for a non-`:free` model | `~/.pi/agent/auth.json` | `whoami`, `web-db` |
+| `codex.sh` | OpenAI Codex CLI (`codex exec`) | paid | `~/.codex/auth.json` | `whoami` (one Fedora 44 x86_64 run) |
 
 An adapter is listed as verified only after a lab scenario has passed with it.
 
